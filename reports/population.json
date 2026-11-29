@@ -1,14 +1,33 @@
 [
  {
-  "id": "g002-e06",
+  "id": "g004-e02",
   "params": "params/g002-e06.json",
+  "engine_commit": "50bedbe",
   "scores": {
-   "T1.formant_rel_error": 0.01634,
-   "T3.cer": 0.84461,
-   "T3.pinyin_err": 0.8217
+   "T1.formant_rel_error": 0.06035,
+   "T2.syllable_acc": 0.23476,
+   "T2.tone_acc": 0.22243,
+   "T3.cer": 0.56424,
+   "T3.pinyin_err": 0.5177
   },
-  "penalty": 0.0054,
-  "note": "第 3 代未被取代"
+  "penalty": 0.00085,
+  "context_failures": 0,
+  "note": "第 4 代前沿：v2 引擎 + e02 收尾修复；M1 已验收（隐藏集 T1 0.0603）"
+ },
+ {
+  "id": "g004-e00",
+  "params": "params/g002-e06.json",
+  "engine_commit": "7fd350f",
+  "scores": {
+   "T1.formant_rel_error": 0.06032,
+   "T2.syllable_acc": 0.21201,
+   "T2.tone_acc": 0.20932,
+   "T3.cer": 0.56897,
+   "T3.pinyin_err": 0.52327
+  },
+  "penalty": 0.00085,
+  "context_failures": 0,
+  "note": "M1 验收版本（v2 引擎，未含 e02）"
  },
  {
   "id": "g000-e00",

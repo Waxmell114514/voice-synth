@@ -1,24 +1,26 @@
 # STATUS（覆盖写）
-更新：2026-11-29（v2 重构完成）
-**状态：就绪，可直接启动第 4 代（v2 迭代协议）。** 提案 006 死锁已彻底解除，无需再等待人工裁决。
+更新：2026-11-29（第 4 代结束）
 
-阶段：1（v2 迭代协议，规则单一真理源见 `MISSION.md` 与 `config.yaml`）。
-当前里程碑：M1 → **准备立即验收并推进至 M2**。
+**状态：可直接开始第 5 代。** 有一项待人决定的事，但不阻塞（见下）。
 
-## 本次重构摘要（2026-11-29）
-1. **子迭代系统重构（根除第 1–3 代全部 Pitfall）**：
-   - 合并碎片化提案（001–006）至 `MISSION.md` + `config.yaml`，废除“单段面积/wall_loss 贴边即一票否决”的死锁门槛（贴边降级为诊断信号，`tools/m1_feasible.py`）。
-   - `tools/optimize.py` 全面升级：支持 M1–M4 全部四个里程碑；M1 走进程内精确评估、M2–M4 复用常驻 `EngineRunner`（消除每步重起子进程瓶颈）；解码改为镜像反射 + 默认 `interior` 内收 2% + 搜索目标对齐软边界正则。
-   - 重构 `roles/*.md`：每代 `k=3` 高杠杆假设；Critic 严格按 P0/P1/P2 分级、收窄 escalate 白名单（严禁因合法大幅进步或可解释预测偏差停机）；Researcher 规格限 100 行以内。
-   - 新增统一自检脚本 `tools/verify_engine.py`，修复 `tools/bandwidth_tilt.py` 的 `kl_core` 盲区，统一 `tools/branch_pipeline.sh` / `tools/queue_runner.sh`。
-2. **引擎代码提升（`engine/` + `params/schema.json`，严格遵守 `CONSTRAINTS.md`，未触碰 `eval/`）**：
-   - `engine/tract/kl.py`：实装严格无源的 $1/\sqrt{A}$ 边界层/声壁损耗（`bl_loss_kappa`）与 Flanagan 活塞唇辐射 WDF（`rad_kappa`，功率归一化状态 `w`，储能 `w²`）；共振峰带宽从 330 Hz 恢复至真实女声 89–159 Hz。
-   - `engine/source/lf.py` + `engine/synth.py`：缓存 `lf_shape`，改为逐周期精确积分的无直流漂移 `glottal_flow`（消除负气流与长句漂移）。
-   - `engine/source/turbulence.py`：修复 `re == 0` 溢出警告；新增二阶物理湍流源谱着色（`fric_fc_hz`、`asp_fc_hz`）。
-   - `engine/t0_api.py`：修复均匀管脉冲响应长度 `up/down` 颠倒 bug；同步接入 `kl_core` 与辐射状态 `w`。
-   - `engine/control/gestures.py` + `engine/frontend/text2pinyin.py`：修复塞音除阻被 `_lp1` 抹杀与句尾发声拖尾 bug；修复鼻韵尾时间戳乱序截断并加入预期性软腭微开；优化复合韵母时值权重、长擦音后最小韵母时长、Xu 1997 声调轮廓与句段下倾重置；补充“一/不”音系变调；`area_E`、`area_er` 换用 Story 2018 验证解剖形状，`ong` 改用 `[o, NG]`。
+阶段 1，v2 迭代协议。**当前里程碑：M2**（M1 已于第 4 代通过隐藏集终审验收：T1 0.0603 ≤ 0.099）。
+- 前沿：g004-e02。引擎为分支 HEAD，参数 params/g002-e06.json。
+- 开发集成绩：T2 音节 0.235、声调 0.222（线 0.930 / 0.918），T1 0.0604，T3 CER 0.564。
+- M1 约束：T1 ≤ 0.0633，语境测量失败率 < 5%。
 
-## 下一步行动（直接执行）
-1. 在带 `eval/data` 和 `eval/models` 的评估环境中运行 `python3 tools/evallock.py verify` 与 `python3 tools/verify_engine.py --params params/g002-e06.json`。
-2. 用新版 `tools/optimize.py`（`--milestone M1 --start-mode interior --seeds 1,2,3 --budget 300`）在新物理内核（真实带宽 + Flanagan 辐射）上快速拟合出新基准 `params/g004-m1.json`（预计 < 2 分钟），跑一次 M1 dev + hidden/final 验收并**正式切入 M2**！
-3. 进入 M2 后，围绕 `T2.syllable_acc`（≥ 0.930）与 `T2.tone_acc`（≥ 0.918）做高杠杆结构与参数迭代（辅音部位/擦音谱、鼻韵尾耦合、声调/韵律），不再回退内卷 M1。
+## 换容器后先做
+评估环境（eval/data、eval/models、eval/tools）不进 git。新容器里先运行：
+`python3 tools/rebuild_eval_env.py`（约 75 分钟，含重跑校准），再运行 `python3 tools/evallock.py verify`。
+如果重跑后两个校准 JSON 的哈希与 eval.lock 不同：比对 reports/calibration.md 的锚点，写提案，不得自行换哈希（见提案 007）。
+
+## 待人决定（不阻塞）
+- reports/eval_env/ 曾把真人参考的逐帧统计提交进 git（提交 02225e1，已推送），现已从分支上删除，但历史里仍有。
+  是否改写分支历史（需要 force push），由人决定。
+
+## 下一步（第 5 代）
+1. 以 g004-e02 为父版本，开着 M1 守护（tools/optimize.py）重跑同预算的 M2 对照。
+2. 修工具：verify_engine 的 pass 并入 M1 约束；context_vowel_check 区分窗口太短与测量失败。
+3. 3 个高杠杆假设，物理分支冻结 syl_dur 与 f0：
+   - l→∅
+   - 不送气塞音删除：爆破谱、VOT、闭塞时长
+   - e→i 与 iang→er
