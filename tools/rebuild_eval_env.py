@@ -1,13 +1,13 @@
 """在新容器里重建 eval/ 下不进 git 的部分（data/、models/、tools/espeak-ng），见提案 007。
 
-  python3 tools/rebuild_eval_env.py            # 约 15 分钟：依赖、语料、模型、eSpeak，校准产物从 reports/eval_env/ 拷入
-  python3 tools/rebuild_eval_env.py --recalibrate   # 额外重跑阶段 0 校准（约 60 分钟，只用于审计）
+  python3 tools/rebuild_eval_env.py      # 约 75 分钟：依赖、语料、模型、eSpeak、重跑阶段 0 校准
 
 来源（全部在阶段 0 选定，记录于 reports/preflight.md、reports/calibration.md）：
 - 语料：Hugging Face AISHELL/AISHELL-3（Apache-2.0）。元数据与录音逐字节可复现。
 - 模型：eval/models/<owner>__<repo> = Hugging Face 仓库 owner/repo；clovaai_AASIST.* 来自 raw.githubusercontent.com/clovaai/aasist。
 - eSpeak NG 1.52：Debian 源码包 espeak-ng_1.52.0+dfsg.orig.tar.gz（github.com 不可达），autotools 构建，prefix=eval/tools/espeak-ng。
-- 校准产物：reports/eval_env/ 中的 calibration*.json 与 ref_*.npz（2026-11-29 按冻结脚本重跑所得，哈希见 eval.lock）。
+- 校准产物：按冻结脚本重跑（ref_*.npz 可逐字节复现；calibration*.json 不可，含耗时字段，哈希以 eval.lock 为准，见提案 007）。
+  重跑后 calibration*.json 的哈希会与 eval.lock 不同：此时比对 reports/calibration.md 的锚点，写提案，不得自行换哈希。
 结束时运行 tools/evallock.py verify。不修改 eval/ 下任何 git 跟踪文件。
 """
 import os, sys, shutil, subprocess, collections, tempfile, urllib.request, argparse
@@ -81,22 +81,26 @@ def espeak():
     sh(f"./autogen.sh && ./configure --prefix={pre} && make -j4 && make install", cwd=src)
 
 
-def calibration(recal):
-    if recal:
-        for s in ("calibrate.py",):
-            sh([sys.executable, os.path.join(EV, s)], cwd=REPO)
-        print("calibrate_addendum.py 须在阶段 0 的 g0 引擎（提交 61f4341 的工作树）下运行，见提案 007", flush=True)
-        return
-    for f in ["calibration.json", "calibration_raw.json", "ref_cache.npz", "ref_dev.npz", "ref_final.npz"]:
-        shutil.copy(os.path.join(REPO, "reports", "eval_env", f), os.path.join(EV, "data", f))
+def calibration():
+    """按冻结脚本重跑阶段 0 校准（约 60 分钟）。补充脚本须用阶段 0 的 g0 引擎：在提交 61f4341 的临时工作树里运行。
+    校准产物含真人参考的逐帧 F0、时长与 SSL 统计，只能留在 eval/data（不进 git，CONSTRAINTS 第 5 条）。"""
+    sh([sys.executable, os.path.join(EV, "calibrate.py")], cwd=REPO)
+    wt = tempfile.mkdtemp(prefix="wt_g0_")
+    sh(["git", "-C", REPO, "worktree", "add", "--detach", wt, "61f4341"])
+    try:
+        for d in ("data", "models", "tools"):
+            os.symlink(os.path.join(EV, d), os.path.join(wt, "eval", d))
+        sh([sys.executable, os.path.join(wt, "eval", "calibrate_addendum.py")], cwd=wt)
+    finally:
+        sh(["git", "-C", REPO, "worktree", "remove", "--force", wt])
+    sh([sys.executable, os.path.join(EV, "finalize_calibration.py")], cwd=REPO)
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--recalibrate", action="store_true")
     ap.add_argument("--skip-deps", action="store_true")
     a = ap.parse_args()
     if not a.skip_deps:
         deps()
-    corpus(); models(); espeak(); calibration(a.recalibrate)
+    corpus(); models(); espeak(); calibration()
     sys.exit(subprocess.run([sys.executable, os.path.join(REPO, "tools", "evallock.py"), "verify"]).returncode)

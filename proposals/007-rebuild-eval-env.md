@@ -1,7 +1,9 @@
 # 提案 007：在新容器里重建 eval 环境，并为 13 个不可逐字节复现的文件换哈希
 
 - 提出：orchestrator，2026-11-29
-- 状态：**已执行**。人在对话中指示"用你那边的环境自己跑……所有东西都是你们自己选出来的"（2026-11-29），即授权按阶段 0 的记录重建。
+- 状态：**已执行**。人在对话中的原话（2026-11-29）：
+  "modal早就关掉了，你自己使用你那边的环境跑。v2我认可了。这个eval的环境和数据，按理来说应该都在文档里写着来源而不是我给的。本repo是从零开始建起来的，所以所有的东西都是你们自己选出来的"
+  据此按阶段 0 的记录重建。换 eval.lock 哈希是重建的直接后果，人未逐字批准这一步；若人不同意，回退 eval.lock 即可，eval/ 代码未动。
 - 范围：只动 `eval.lock` 中 13 行哈希与表头说明。`eval/` 下所有 git 跟踪文件（评估代码、ENGINE_API.md、README.md）未改。config.gates 未改。
 
 ## 为什么要做
@@ -39,7 +41,8 @@ eval/data、eval/models、eval/tools 不进 git，换容器后丢失。阶段 0 
 ## 本次所用环境
 Python 3.13、numpy 2.5.3、scipy 1.18.1、numba 0.68.1、torch 2.15.0+cpu、torchaudio 2.11.1+cpu（只用纯 torch 的 resample）、transformers 5.24.1、
 sherpa-onnx 2.0.3、onnxruntime 1.29.0、faster-whisper 1.2.1、praat-parselmouth 0.4.7、pypinyin 0.55.0、jieba 0.42.1。
-校准产物已备份在 `reports/eval_env/`，下次重建可直接拷入，不必再跑约 60 分钟的校准。
+~~校准产物已备份在 `reports/eval_env/`~~：第 4 代 Critic 指出这些文件含真人参考的逐帧 F0、音节时长和终审 SSL 统计，放在 eval/ 之外违反 CONSTRAINTS 第 5 条的精神，已从仓库删除（提交 02225e1 引入，第 4 代收尾时删除；历史提交中仍有，是否改写分支历史由人决定）。
+下次重建用 `tools/rebuild_eval_env.py` 重跑校准（约 75 分钟）。
 
 ## 换掉的哈希（旧 → 新）
 ```
