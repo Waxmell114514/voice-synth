@@ -25,6 +25,13 @@ CONTEXTS = {
 
 def voiced_vowel_formants(x, sr):
     """按浊音定位元音：取 Praat 判为有声的最长连续段的中间 40%（避开爆破、擦音噪声）。"""
+    return voiced_vowel_formants_reason(x, sr)[0]
+
+
+def voiced_vowel_formants_reason(x, sr):
+    """同上，另返回失败原因（None / "short_window" / "measure"）与最长浊音段长度（ms）。
+    short_window：最长浊音段 < 50 ms（5 帧）；measure：中间 40% 窗口里 Burg 有效帧 < 3（g004-e01 的 34 个失败全属此类，
+    失败段浊音中位约 135 ms，即窗口约 54 ms，仍是元音偏短）。输出另给失败段的浊音长度中位数，便于判断是否语速所致。"""
     import parselmouth
     from common import formants_mid
     snd = parselmouth.Sound(x.astype(np.float64), sampling_frequency=sr)
@@ -41,9 +48,10 @@ def voiced_vowel_formants(x, sr):
                 best, bs = cur, start
             cur = 0
     if best < 5:
-        return None
+        return None, "short_window", best * 10.0
     t0 = p.xs()[bs] - 0.005; d = best * 0.01
-    return formants_mid(x, sr, t0 + 0.3 * d, t0 + 0.7 * d)
+    f = formants_mid(x, sr, t0 + 0.3 * d, t0 + 0.7 * d)
+    return f, (None if f is not None else "measure"), best * 10.0
 
 
 def main():
@@ -57,6 +65,7 @@ def main():
     seeds = [int(s) for s in a.seeds.split(",")]
     run = EngineRunner(a.params)
     per_seed, per_vowel, fails = [], {v: [] for v in CONTEXTS}, 0
+    why_count, voiced_ms, voiced_ms_fail = {}, [], []
     try:
         for sd in seeds:
             items = [(f"{v}|{s}", "pinyin", s) for v, ss in CONTEXTS.items() for s in ss]
@@ -64,9 +73,12 @@ def main():
             errs = []
             for k, w in au.items():
                 v = k.split("|")[0]
-                f = voiced_vowel_formants(w[0], 16000) if w is not None else None
+                f, why, vms = voiced_vowel_formants_reason(w[0], 16000) if w is not None else (None, "synth", 0.0)
+                voiced_ms.append(vms)
                 if f is None:
-                    fails += 1      # 测不出（通常是元音太弱，Praat 判不出浊音），单独计数，不计入偏差
+                    fails += 1      # 测不出，单独计数，不计入偏差；原因另计
+                    why_count[why] = why_count.get(why, 0) + 1
+                    voiced_ms_fail.append(vms)
                     continue
                 e = float(np.mean([abs(f[i] - ref[v][i]) / ref[v][i] for i in range(3)]))
                 errs.append(e); per_vowel[v].append(e)
@@ -77,6 +89,8 @@ def main():
                                                              "std": round(float(np.std(per_seed, ddof=1)) if len(per_seed) > 1 else 0.0, 5)},
            "per_vowel_mean": {v: (round(float(np.mean(x)), 4) if x else None) for v, x in per_vowel.items()},
            "n_syllables": sum(len(s) for s in CONTEXTS.values()) * len(seeds), "measure_failures": fails,
+           "failure_reasons": why_count, "voiced_ms_median": round(float(np.median(voiced_ms)), 1) if voiced_ms else None,
+           "voiced_ms_median_failed": round(float(np.median(voiced_ms_fail)), 1) if voiced_ms_fail else None,
            "note": "非正式独立检查：语境音节未参与优化"}
     print(json.dumps(out, ensure_ascii=False, indent=1))
 

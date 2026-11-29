@@ -484,6 +484,7 @@ def main():
                     help="interior: 热启动但贴边参数内收 2%%（默认）；warm: 原样热启动；cold: 从 schema 默认起步")
     ap.add_argument("--interior-margin", type=float, default=0.02)
     ap.add_argument("--cal-file", default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--freeze", default="", help="逗号分隔的参数名：从搜索空间中去掉、保持父值（如冻结韵律以便公平比较物理分支）")
     a = ap.parse_args()
 
     import yaml
@@ -498,6 +499,9 @@ def main():
         vals = {p["name"]: copy.deepcopy(par["values"].get(p["name"], p["default"])) for p in schema["params"]}
 
     arrays, scalars, _ = search_lists(schema, a.milestone)
+    frozen = {x.strip() for x in a.freeze.split(",") if x.strip()}
+    arrays = [x for x in arrays if x not in frozen]
+    scalars = [x for x in scalars if x not in frozen]
     names = arrays + scalars
     if a.start_mode == "interior":
         vals = _interior_project(vals, schema, names, margin=a.interior_margin)
@@ -541,6 +545,8 @@ def main():
             "wall_min": round((time.time() - t_all) / 60.0, 2),
             "official": True,
         })
+    final_opt["frozen"] = sorted(frozen)
+    final_opt["searched"] = names
 
     out_doc = {
         "version": os.path.splitext(os.path.basename(a.out))[0],

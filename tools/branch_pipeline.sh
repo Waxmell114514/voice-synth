@@ -51,7 +51,7 @@ else
   # 用工作树自己的 optimize.py：它按自身位置定 REPO，进程内渲染与 EngineRunner 才会用分支引擎（此前误用主仓库引擎）
   python3 "$WT/tools/optimize.py" \
     --parent "$PARENT_PRM" --out "params/$ID.json" --milestone "$MS" \
-    --start-mode "$START_MODE" --seeds "${SEEDS:-1,2,3}" --budget "${BUDGET:-300}" \
+    --start-mode "$START_MODE" --seeds "${SEEDS:-1,2,3}" --budget "${BUDGET:-300}" --freeze "${FREEZE:-}" \
     > "$OUT/$ID.opt.json" 2> "$OUT/$ID.opt.log"
   PRM_USE="$WT/params/$ID.json"
   cp "$PRM_USE" "$OUT/$ID.params.json"
