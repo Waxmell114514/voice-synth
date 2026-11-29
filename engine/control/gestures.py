@@ -105,6 +105,18 @@ class Timeline:
             ag = self.P["ag_voiced_cm2"] if voice > 0 else 0.0
         self.keys.append((t, np.asarray(A, float), float(Avp), int(nidx), float(ngain), float(voice), float(ag)))
 
+    def offset_hold(self, t, gap, neutral):
+        """停顿/句尾：先停发声、后放松发音器官（g004-e02）。
+        最后一个关键帧的口形与软腭开度保持到发声衰减完（15 ms），再在剩余静音内回到中性管；
+        避免鼻尾或元音之后在发声未停时张口，多出一段口腔元音尾巴。"""
+        last = max(self.keys, key=lambda k: k[0]) if self.keys else None
+        if last is None or last[5] <= 0.0:
+            self.key(t + 0.015, neutral, voice=0.0)
+            return
+        self.key(t + 0.015, last[1], Avp=last[2], voice=0.0, ag=0.0)
+        rel = t + 0.015 + max(0.005, min(0.045, gap - 0.030))
+        self.key(rel, neutral, voice=0.0)
+
     def render(self, total):
         P = self.P
         nf = max(2, int(np.ceil(total / self.fs)) + 1)
@@ -186,7 +198,7 @@ def plan(tokens, P, frame_s):
     for i, s in enumerate(syls):
         if s == "<sp>" or s == "<sil>":
             d = (P["pause_short_ms"] if s == "<sp>" else P["pause_long_ms"]) * ms
-            tl.key(t + 0.015, neutral, voice=0.0)
+            tl.offset_hold(t, d, neutral)
             t += d
             tl.key(t, neutral, voice=0.0)
             prev_tone = 5
@@ -198,7 +210,7 @@ def plan(tokens, P, frame_s):
             D *= P["neutral_dur_ratio"]
         t = _syllable(tl, P, V, t, D, ini, fin, tone, prev_tone, i in seg_last, phrase_t0)
         prev_tone = tone
-    tl.key(t + 0.015, neutral, voice=0.0)
+    tl.offset_hold(t, P["tail_sil_ms"] * ms, neutral)
     t += P["tail_sil_ms"] * ms
     tl.key(t, neutral, voice=0.0)
     return tl, t
