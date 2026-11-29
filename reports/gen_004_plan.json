@@ -1,0 +1,67 @@
+[
+ {
+  "id": "g004-e01",
+  "type": "parametric",
+  "hypothesis": "M2 同代对照：v2 引擎 + g002-e06 参数，不改代码，用 optimize.py --milestone M2 调现有辅音/鼻音/韵律参数（interior，3 种子 × 100）",
+  "parent": "g004-e00",
+  "touched_modules": [
+   "params"
+  ],
+  "spec_needed": false,
+  "start_mode": "interior",
+  "prediction": {
+   "primary_metric": "T2.syllable_acc",
+   "expected_delta": "0.212 → 0.24–0.32",
+   "target_diagnostic": "l→∅、b/d/g→∅ 删除合计下降 20–40%；T1 不变（M2 不调元音面积）；T3.cer 0.569 → 0.52–0.62"
+  }
+ },
+ {
+  "id": "g004-e02",
+  "type": "enabler",
+  "hypothesis": "停顿/句尾处先停发声、后放松发音器官：最后一个音节的口形（元音或鼻尾闭塞）保持到发声衰减完，再回到中性管。现在 15 ms 内同时撤发声与张口，鼻尾之后多出一个口腔元音尾巴（探针：ang1 的鼻尾后口腔输出回升到 −9.9 dB）",
+  "parent": "g004-e00",
+  "touched_modules": [
+   "engine/control/gestures.py"
+  ],
+  "spec_needed": false,
+  "start_mode": "none",
+  "prediction": {
+   "primary_metric": "T2.syllable_acc",
+   "expected_delta": "0.212 → 0.22–0.27（同参数）",
+   "target_diagnostic": "an→a、ang→a、iang→er、eng→i 合计 97 次下降 ≥ 30%；T1 变化 < 0.002；T3.cer 不变到 −0.03"
+  }
+ },
+ {
+  "id": "g004-e03",
+  "type": "parametric",
+  "hypothesis": "边音 /l/ 用独立的收紧长度 lat_rc（侧向通道长约 1.5–2 cm，比舌尖塞音的 cons_rc_alv 长），并与 approx_area_l 一起交给 M2 调参。现在 /l/ 与 /d/ 共用齿龈收紧形状，0.4 cm² 的短收紧几乎不改变元音（探针：la1 的 /l/ 段口腔输出只比元音低 2.7 dB）",
+  "parent": "g004-e00",
+  "touched_modules": [
+   "engine/control/gestures.py",
+   "params/schema.json"
+  ],
+  "spec_needed": false,
+  "start_mode": "interior",
+  "prediction": {
+   "primary_metric": "T2.syllable_acc",
+   "expected_delta": "相对同代对照 e01：+0.01–+0.03",
+   "target_diagnostic": "l 的 ∅ + <del> 从 68/124 降到 ≤ 40/124；approx_area_l 调到 ≤ 0.25"
+  }
+ },
+ {
+  "id": "g004-e04",
+  "type": "parametric",
+  "hypothesis": "探索：v2 内核下元音 F1 系统偏低 11–17%（wall_loss 上限从 0.01 收到 0.004，父参数被裁剪）。用 M1 优化器在 v2 内核上重拟元音面积与声道参数，检验元音音质回正能否改善 M2 的韵母辨识（an/ang→a 等）",
+  "parent": "g004-e00",
+  "touched_modules": [
+   "params"
+  ],
+  "spec_needed": false,
+  "start_mode": "interior",
+  "prediction": {
+   "primary_metric": "T2.syllable_acc",
+   "expected_delta": "0.212 → 0.20–0.25（方向不确定）",
+   "target_diagnostic": "T1 0.060 → 0.015–0.030；/a/、/i/ 的 F1 偏差降到 < 5%；T3.cer 0.569 ± 0.04"
+  }
+ }
+]

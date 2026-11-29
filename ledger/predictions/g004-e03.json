@@ -1,0 +1,14 @@
+{
+ "id": "g004-e03",
+ "parent": "g004-e00",
+ "milestone": "M2",
+ "type": "parametric",
+ "hypothesis": "边音 /l/ 用独立的收紧长度 lat_rc（侧向通道长约 1.5–2 cm，比舌尖塞音的 cons_rc_alv 长），并与 approx_area_l 一起交给 M2 调参。现在 /l/ 与 /d/ 共用齿龈收紧形状，0.4 cm² 的短收紧几乎不改变元音（探针：la1 的 /l/ 段口腔输出只比元音低 2.7 dB）",
+ "prediction": {
+  "primary_metric": "T2.syllable_acc",
+  "expected_delta": "相对同代对照 e01：+0.01–+0.03",
+  "target_diagnostic": "l 的 ∅ + <del> 从 68/124 降到 ≤ 40/124；approx_area_l 调到 ≤ 0.25"
+ },
+ "written_at": "2026-11-29T14:40Z",
+ "author": "orchestrator (Planner)"
+}
