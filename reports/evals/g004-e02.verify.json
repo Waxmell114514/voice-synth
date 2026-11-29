@@ -1,0 +1,212 @@
+{
+ "params": "/home/user/voice-synth/params/g002-e06.json",
+ "schema": {
+  "pass": true,
+  "entries": 113,
+  "total_params": 597,
+  "declared_n_params": 597,
+  "param_cap": 3000,
+  "duplicates": [],
+  "out_of_range_defaults": []
+ },
+ "t0": {
+  "uniform_tube": {
+   "pass": true,
+   "peaks_hz": [
+    500.0,
+    1500.0,
+    2500.0
+   ],
+   "target_hz": [
+    500.0,
+    1500.0,
+    2500.0
+   ],
+   "tol": 0.02
+  },
+  "energy_decay": {
+   "pass": true,
+   "max_rel_increase_per_ms": 0.0,
+   "final_over_initial": 2.4789175708424e-126
+  },
+  "bounds": {
+   "pass": true,
+   "corners_tested": 6,
+   "failures": []
+  },
+  "determinism": {
+   "pass": true,
+   "reproducible": true,
+   "sample_rate": 22050,
+   "seed_changes_output": true
+  },
+  "pass": true,
+  "real_time_factor": 0.957
+ },
+ "dynamic": {
+  "energy": [
+   {
+    "corner": 0,
+    "max_rel_rise_per_sample": -1.1633898454774415e-66,
+    "pass": true
+   },
+   {
+    "corner": 1,
+    "max_rel_rise_per_sample": -1.2408576611705964e-19,
+    "pass": true
+   }
+  ],
+  "clicks": {
+   "velum": {
+    "this": 2.562766046295487
+   },
+   "vowels": {
+    "this": 3.665295824994572
+   },
+   "mixed": {
+    "this": 11.042404491557415
+   }
+  },
+  "energy_pass": true
+ },
+ "bandwidth": {
+  "pass": true,
+  "selftest_pass": null,
+  "floor_hz": 130.664,
+  "terminals": {
+   "L": 15.0365,
+   "kappa_bl": 4.5,
+   "mu": 0.004,
+   "r_g": 1.0,
+   "r_lip": 0.995,
+   "rad_kappa": 0.75
+  },
+  "B1_B3_hz": {
+   "a": [
+    172.4,
+    215.2,
+    206.3
+   ],
+   "e": [
+    195.3,
+    198.9,
+    260.6
+   ],
+   "i": [
+    168.7,
+    183.6,
+    187.8
+   ],
+   "o": [
+    176.4,
+    177.5,
+    185.6
+   ],
+   "u": [
+    212.7,
+    216.2,
+    201.4
+   ],
+   "v": [
+    239.1,
+    206.0,
+    257.9
+   ]
+  }
+ },
+ "plausibility": {
+  "penalty": 0.00085,
+  "accept_max": 0.015,
+  "pass": true,
+  "per_vowel": {
+   "a": 0.00164,
+   "o": 1e-05,
+   "e": 4e-05,
+   "i": 0.00343,
+   "u": 0.0,
+   "v": 0.0
+  },
+  "detail": {
+   "a": {
+    "max_area": 0.00492
+   },
+   "o": {
+    "max_area": 2e-05
+   },
+   "e": {
+    "lip": 0.00011
+   },
+   "i": {
+    "max_area": 0.01028,
+    "lip": 1e-05
+   },
+   "u": {},
+   "v": {}
+  },
+  "lip_area": {
+   "a": 4.292,
+   "o": 0.682,
+   "e": 3.537,
+   "i": 0.996,
+   "u": 0.1,
+   "v": 0.065
+  },
+  "max_area": {
+   "a": 9.0,
+   "o": 7.73,
+   "e": 5.56,
+   "i": 9.0,
+   "u": 3.28,
+   "v": 2.96
+  }
+ },
+ "m1_feasible": {
+  "penalty": 0.00085,
+  "accept_max": 0.015,
+  "at_bound": true,
+  "bound_hits": {
+   "area_a": [
+    "31:max",
+    "32:max",
+    "33:max",
+    "34:max",
+    "35:max",
+    "36:max"
+   ],
+   "area_i": [
+    "8:max",
+    "9:max",
+    "10:max",
+    "11:max",
+    "12:max",
+    "13:max",
+    "14:max",
+    "15:max",
+    "16:max",
+    "17:max",
+    "18:max",
+    "19:max",
+    "20:max"
+   ],
+   "wall_loss": [
+    ":max"
+   ]
+  },
+  "feasible": true,
+  "checked_params": [
+   "area_a",
+   "area_o",
+   "area_e",
+   "area_i",
+   "area_u",
+   "area_v",
+   "tract_length_cm",
+   "r_lip",
+   "r_glottis",
+   "wall_loss",
+   "bl_loss_kappa",
+   "rad_kappa"
+  ]
+ },
+ "pass": true
+}
