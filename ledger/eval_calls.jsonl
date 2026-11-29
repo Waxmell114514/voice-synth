@@ -28,3 +28,4 @@
 {"time": "2026-11-29T14:26:59", "experiment": "M1", "set": "hidden", "suite": "final", "tiers": ["T1", "T2", "T3", "T4"], "params_sha256": "9c11cae2aafcbc0c"}
 {"time": "2026-11-29T14:32:55", "experiment": "g004-e02", "set": "dev", "suite": "dev", "tiers": ["T0", "T1", "T2", "T3"], "params_sha256": "9c11cae2aafcbc0c"}
 {"time": "2026-11-29T14:41:07", "experiment": "g004-e04", "set": "dev", "suite": "dev", "tiers": ["T0", "T1", "T2", "T3"], "params_sha256": "5fe062346d7d5336"}
+{"time": "2026-11-29T15:29:30", "experiment": "g004-e01", "set": "dev", "suite": "dev", "tiers": ["T0", "T1", "T2", "T3"], "params_sha256": "a37f8dbec966edaf"}
