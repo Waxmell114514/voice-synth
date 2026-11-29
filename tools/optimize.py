@@ -25,6 +25,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 K_MODES = 6
 VOWELS = ["a", "o", "e", "i", "u", "v"]
 BOUND_REG = 0.002   # 距非物理边界 2% 以内的温和软正则权重
+M1_GUARD_W = 2.0    # M2–M4 目标中的 M1 守护权重（每超出 1% 约等于音节准确率 2 个百分点）
+M1_GUARD_TOL = 0.05 # T1 相对父参数允许的退步（MISSION：> 5% 不接受）
+M1_GUARD_CTX = 0.05 # 语境测量失败率上限（config.m1_plausibility.context_failure_rate_max）
 
 # 各里程碑默认搜索空间（schema 中标了 "tune": ["Mx"] 的参数会自动追加）
 TARGETS = {
@@ -208,6 +211,7 @@ class FastEvaluator:
         self._runner = None
         self._pool = None
         self._t1_ref = None
+        self._t1_base = None
         if milestone == "M1":
             if not os.path.exists(self.cal_file):
                 raise SystemExit(f"找不到校准参考文件: {self.cal_file}（请确认 eval/data 已就绪）")
@@ -262,6 +266,35 @@ class FastEvaluator:
             return obj, per
         return obj, {"T1.formant_rel_error": t1}
 
+    def _m1_guard(self):
+        """M2–M4 搜索中保住 M1（MISSION：前一里程碑主指标退步 > 5% 不接受；语境测量失败率 < 5%）。
+        用常驻 runner 合成 6 个 T1 孤立元音 + context_vowel_check 的 46 个 CV 语境音节（seed 0），返回
+        (T1, 语境失败率, 罚项)。基准取本次搜索第一次评估（即父参数）的 T1。"""
+        import run as RUN
+        import vowels as V
+        import context_vowel_check as CV
+        if self._t1_ref is None:
+            self._t1_ref = json.load(open(self.cal_file, encoding="utf-8"))["t1_ref"]
+        items = [(v, "pinyin", V.VOWEL_PINYIN[v]) for v in V.VOWELS]
+        ctx = [(f"{v}|{s}", "pinyin", s) for v, L in CV.CONTEXTS.items() for s in L]
+        au = self._runner.synth(items + ctx, 0)
+        dev = []
+        for v in V.VOWELS:
+            a = au.get(v)
+            f = V.synth_vowel_formants(a[0], 16000) if a is not None else None
+            dev += [1.0] * 3 if f is None else [abs(f[k] - self._t1_ref[v][k]) / self._t1_ref[v][k] for k in range(3)]
+        t1 = float(np.mean(dev))
+        fails = 0
+        for k, _, _ in ctx:
+            a = au.get(k)
+            if a is None or CV.voiced_vowel_formants(a[0], 16000) is None:
+                fails += 1
+        fr = fails / len(ctx)
+        if self._t1_base is None:
+            self._t1_base = t1
+        g = M1_GUARD_W * (max(0.0, t1 / max(self._t1_base, 1e-6) - 1.0 - M1_GUARD_TOL) + max(0.0, fr - M1_GUARD_CTX))
+        return t1, fr, g
+
     def _eval_runner(self, vals):
         import run as RUN
         from runner import EngineRunner
@@ -269,25 +302,27 @@ class FastEvaluator:
         if self._runner is None:
             self._runner = EngineRunner(self.cand_path, tmpdir=self.tmpdir)
         breg = _soft_bound_penalty(vals, self.schema, self.search_names)
+        t1g, ctxf, guard = self._m1_guard()
         if self.milestone == "M2":
             r = RUN.tier_T2(self._runner, 0, "engine", "opt", "dev")
             syl = float(r["T2.syllable_acc"])
             tone = float(r["T2.tone_acc"])
-            obj = (1.0 - syl) + 0.5 * (1.0 - tone) + 0.25 * max(0.0, 0.918 - tone) + BOUND_REG * breg
-            self.last = {"T2.syllable_acc": syl, "T2.tone_acc": tone, "pen": 0.0, "breg": breg, "primary": syl}
+            obj = (1.0 - syl) + 0.5 * (1.0 - tone) + 0.25 * max(0.0, 0.918 - tone) + BOUND_REG * breg + guard
+            self.last = {"T2.syllable_acc": syl, "T2.tone_acc": tone, "pen": 0.0, "breg": breg, "primary": syl,
+                         "T1_guard": t1g, "ctx_fail": ctxf, "guard": guard}
             return obj, {"T2.syllable_acc": syl, "T2.tone_acc": tone}
         if self.milestone == "M3":
             r = RUN.tier_T3T4(self._runner, 0, "engine", "opt", "dev", ["T3"])
             cer = float(r["T3.cer"])
             perr = float(r["T3.pinyin_err"])
-            obj = cer + 0.2 * perr + BOUND_REG * breg
+            obj = cer + 0.2 * perr + BOUND_REG * breg + guard
             self.last = {"T3.cer": cer, "T3.pinyin_err": perr, "pen": 0.0, "breg": breg, "primary": cer}
             return obj, {"T3.cer": cer, "T3.pinyin_err": perr}
         if self.milestone == "M4":
             r = RUN.tier_T3T4(self._runner, 0, "engine", "opt", "dev", ["T4"])
             comp, _ = RUN.t4_composite(r, "dev")
             comp = float(comp or 0.0)
-            obj = (1.0 - comp) + BOUND_REG * breg
+            obj = (1.0 - comp) + BOUND_REG * breg + guard
             self.last = {"T4.composite": comp, "pen": 0.0, "breg": breg, "primary": comp}
             return obj, {"T4.composite": comp}
         raise NotImplementedError(self.milestone)
@@ -321,6 +356,8 @@ class EvalLog:
                "hits": hits, "eligible": eligible, "values": v}
         if "T1" in ev.last:
             row["T1"] = float(ev.last["T1"])
+        if "T1_guard" in ev.last:
+            row["T1_guard"], row["ctx_fail"] = float(ev.last["T1_guard"]), float(ev.last["ctx_fail"])
         self.rows.append(row)
 
     def select(self):
@@ -340,6 +377,8 @@ class EvalLog:
                  "penalty": round(r["pen"], 6), "at_bound": r["at_bound"]}
             if "T1" in r:
                 d["T1"] = round(r["T1"], 6)
+            if "T1_guard" in r:
+                d["T1_guard"], d["ctx_fail"] = round(r["T1_guard"], 5), round(r["ctx_fail"], 4)
             return d
         sel = dict(fmt(ch), rule="v2-aligned" if ok else "fallback: objective", feasible=ok,
                    n_feasible=sum(1 for r in self.rows if r["eligible"] and (self.milestone != "M1" or self.MF.is_feasible(r["pen"], r["at_bound"]))),
