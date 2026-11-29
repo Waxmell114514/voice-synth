@@ -1,0 +1,199 @@
+{
+ "params": "params/g004-e04.json",
+ "schema": {
+  "pass": true,
+  "entries": 113,
+  "total_params": 597,
+  "declared_n_params": 597,
+  "param_cap": 3000,
+  "duplicates": [],
+  "out_of_range_defaults": []
+ },
+ "t0": {
+  "uniform_tube": {
+   "pass": true,
+   "peaks_hz": [
+    500.0,
+    1500.0,
+    2500.0
+   ],
+   "target_hz": [
+    500.0,
+    1500.0,
+    2500.0
+   ],
+   "tol": 0.02
+  },
+  "energy_decay": {
+   "pass": true,
+   "max_rel_increase_per_ms": 0.0,
+   "final_over_initial": 4.324775472465656e-182
+  },
+  "bounds": {
+   "pass": true,
+   "corners_tested": 6,
+   "failures": []
+  },
+  "determinism": {
+   "pass": true,
+   "reproducible": true,
+   "sample_rate": 22050,
+   "seed_changes_output": true
+  },
+  "pass": true,
+  "real_time_factor": 1.162
+ },
+ "dynamic": {
+  "energy": [
+   {
+    "corner": 0,
+    "max_rel_rise_per_sample": -4.348110114492562e-94,
+    "pass": true
+   },
+   {
+    "corner": 1,
+    "max_rel_rise_per_sample": -8.166296562977491e-10,
+    "pass": true
+   }
+  ],
+  "clicks": {
+   "velum": {
+    "this": 3.7183732013840243
+   },
+   "vowels": {
+    "this": 6.011480931028151
+   },
+   "mixed": {
+    "this": 13.04611563720782
+   }
+  },
+  "energy_pass": true
+ },
+ "bandwidth": {
+  "pass": true,
+  "selftest_pass": true,
+  "floor_hz": 116.679,
+  "terminals": {
+   "L": 15.5369,
+   "kappa_bl": 12.476,
+   "mu": 0.00369132,
+   "r_g": 0.962633,
+   "r_lip": 0.881518,
+   "rad_kappa": 0.271117
+  },
+  "B1_B3_hz": {
+   "a": [
+    317.4,
+    336.4,
+    323.2
+   ],
+   "e": [
+    326.4,
+    362.9,
+    343.2
+   ],
+   "i": [
+    267.5,
+    223.2,
+    277.7
+   ],
+   "o": [
+    395.4,
+    405.8,
+    279.8
+   ],
+   "u": [
+    405.8,
+    522.4,
+    313.3
+   ],
+   "v": [
+    380.6,
+    357.2,
+    431.0
+   ]
+  }
+ },
+ "plausibility": {
+  "penalty": 0.01351,
+  "accept_max": 0.015,
+  "pass": true,
+  "per_vowel": {
+   "a": 0.08078,
+   "o": 0.0,
+   "e": 0.0,
+   "i": 0.00027,
+   "u": 0.0,
+   "v": 0.0
+  },
+  "detail": {
+   "a": {
+    "max_area": 0.00344,
+    "lip": 0.2389
+   },
+   "o": {},
+   "e": {},
+   "i": {
+    "max_area": 0.00082
+   },
+   "u": {},
+   "v": {}
+  },
+  "lip_area": {
+   "a": 8.967,
+   "o": 0.601,
+   "e": 3.072,
+   "i": 1.528,
+   "u": 0.398,
+   "v": 0.285
+  },
+  "max_area": {
+   "a": 8.97,
+   "o": 4.36,
+   "e": 5.33,
+   "i": 8.32,
+   "u": 4.18,
+   "v": 4.45
+  }
+ },
+ "m1_feasible": {
+  "penalty": 0.01351,
+  "accept_max": 0.015,
+  "at_bound": false,
+  "bound_hits": {},
+  "feasible": true,
+  "checked_params": [
+   "area_a",
+   "area_o",
+   "area_e",
+   "area_i",
+   "area_u",
+   "area_v",
+   "tract_length_cm",
+   "r_lip",
+   "r_glottis",
+   "wall_loss",
+   "bl_loss_kappa",
+   "rad_kappa"
+  ]
+ },
+ "context": {
+  "params": "/home/user/voice-synth/.claude/worktrees/g004-e04/params/g004-e04.json",
+  "context_formant_rel_error": {
+   "mean": 0.05115,
+   "std": 0.00048
+  },
+  "per_vowel_mean": {
+   "a": 0.0119,
+   "o": 0.0638,
+   "e": 0.0923,
+   "i": 0.0616,
+   "u": 0.0284,
+   "v": 0.0521
+  },
+  "n_syllables": 138,
+  "measure_failures": 0,
+  "note": "非正式独立检查：语境音节未参与优化"
+ },
+ "pass": true
+}
