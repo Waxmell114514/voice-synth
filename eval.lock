@@ -1,4 +1,4 @@
-# eval.lock  3182 files  SHA-256  | 2026-11-24 人批准修改 eval/ENGINE_API.md（提案 001-C）
+# eval.lock  3182 files  SHA-256  | 2026-11-24 人批准修改 eval/ENGINE_API.md（提案 001-C） | 2026-11-29 重建 eval 环境后 13 个不可逐字节复现的文件换新哈希（提案 007，人授权重建）
 4da2e639ab17da0be2d6346a4abefed4ee53e9e16ed589b4a97e59740fa124d3  eval/ENGINE_API.md
 fa0f3df50c9c35e7ae9bc3c304f6ea35e53690dfebf8f6cd1010a72565113a0f  eval/README.md
 24436bcb6e8ab4c1554a8dc72eadf7ced52c55746eb89060ce74c28dbdbb5723  eval/_worker.py
@@ -12,8 +12,8 @@ d8b6c2d8c387f775af75f2722054fb8d2afe06edd795032b119ea51b79314437  eval/data/aish
 86148f95beab318ad9d08bf945b1d56ffba8c97b09137ae784cc62b0cd6539ef  eval/data/aishell3/spk-info.txt
 3cd4504905becdbe4efb90b530fad0eb38e5ef7a7b2d09cf136d1ee22f53917f  eval/data/aishell3/test/content.txt
 ed70f67d5558124ee22e609260177eaf20aa63391dd9df8df0a7e22b9213aca0  eval/data/aishell3/train/content.txt
-3122fbf8661ba8ad33e5fe68395a518277718661a6840a2c29360ccbfdf38ed8  eval/data/calibration.json
-85318f13fc17be25f21136a854ddc08b6119a22713acf14e0cd00cc6b58e8d93  eval/data/calibration_raw.json
+528b61a86f1d73cf8cfd84302ac0e9f2e8ebd03238b5b724c4047bd460649e20  eval/data/calibration.json
+ccfa86ea4e0bd80f3f6be9d3ea58fdc121e4a03637a0ce1bad1962c0a70caeca  eval/data/calibration_raw.json
 d09535747f9da9e6f22b6141b0e23750c6efadccb4d5e96b5b0c5a5e8f3dc1ff  eval/data/ref_cache.npz
 e56cf15bc496a618555f0f8fb76f46858f35398a9f8158dd615c4fda8cafd7ba  eval/data/ref_dev.npz
 2281c6be0afbca54a2374d2438f2bba147f38eca1ede5da4132e0cab095c8ccc  eval/data/ref_final.npz
@@ -2648,21 +2648,21 @@ a2cacbe6f81ea2e8255eb0e2137d70d245823758e1cc4bb180c6b7cccc131e07  eval/models/vo
 da41fff171933f40e5ef6757cf26d05867971344d3c48eead0fc07fe7cc2f871  eval/run.py
 ba1a21220e159625c5c144ba3b0d895412116a3cb5cbfd1b7d6416d54381f40f  eval/runner.py
 620dd6c51fb3160204e890b9a2b438a57deed06a0812075b1e22d58520c55b1b  eval/t0.py
-cf015c78fe2cfd42e86101f7b92ad369b7956b1cfe2e91f1ee3425fa0e25217c  eval/tools/espeak-ng/bin/espeak
-cf015c78fe2cfd42e86101f7b92ad369b7956b1cfe2e91f1ee3425fa0e25217c  eval/tools/espeak-ng/bin/espeak-ng
-468a607bb9e9292fb2bb73e7fd202c15854ef7e3a5da6d1155f2b30b922c606b  eval/tools/espeak-ng/bin/speak
-468a607bb9e9292fb2bb73e7fd202c15854ef7e3a5da6d1155f2b30b922c606b  eval/tools/espeak-ng/bin/speak-ng
+1fca85bb3480159d508ea854a9b5025f5dfd819a6ea648703734ba6299e4edc3  eval/tools/espeak-ng/bin/espeak
+1fca85bb3480159d508ea854a9b5025f5dfd819a6ea648703734ba6299e4edc3  eval/tools/espeak-ng/bin/espeak-ng
+21d5551a739f6f15ff07cb7c038c528248ec4e0592586ba66df437b71031da3d  eval/tools/espeak-ng/bin/speak
+21d5551a739f6f15ff07cb7c038c528248ec4e0592586ba66df437b71031da3d  eval/tools/espeak-ng/bin/speak-ng
 cfdea69c66f1b309717894fa8682e761d7a49448e6a17abdd015bbd85e6de0d5  eval/tools/espeak-ng/include/espeak-ng/encoding.h
 cc4557b73e583bff99ae6703b9685d573713e6c28edecd44030e5def47384051  eval/tools/espeak-ng/include/espeak-ng/espeak_ng.h
 3218ca1573c58f0191830425ca2ebc823f63895de5967b0d1dced987830bfdce  eval/tools/espeak-ng/include/espeak-ng/speak_lib.h
 3218ca1573c58f0191830425ca2ebc823f63895de5967b0d1dced987830bfdce  eval/tools/espeak-ng/include/espeak/speak_lib.h
-af7e575140a8e4b03fe3a6d71b7bc269136d1e2e6dcc00d64169da63ce17ca7d  eval/tools/espeak-ng/lib/libespeak-ng.a
-d0880ad756423058357a2ad421dfbdef6b1d25c3537c32ca3562eaa55c4fb609  eval/tools/espeak-ng/lib/libespeak-ng.la
-ad0095668cda24cff69156aad49ebeeb56d34a707ca03c3bf7ed455f1b6209b6  eval/tools/espeak-ng/lib/libespeak-ng.so
-ad0095668cda24cff69156aad49ebeeb56d34a707ca03c3bf7ed455f1b6209b6  eval/tools/espeak-ng/lib/libespeak-ng.so.1
-ad0095668cda24cff69156aad49ebeeb56d34a707ca03c3bf7ed455f1b6209b6  eval/tools/espeak-ng/lib/libespeak-ng.so.1.1.51
-d0880ad756423058357a2ad421dfbdef6b1d25c3537c32ca3562eaa55c4fb609  eval/tools/espeak-ng/lib/libespeak.la
-2e140b231e1efdea484214793ef5339285310094686794767e7d68bd9e7749e1  eval/tools/espeak-ng/lib/pkgconfig/espeak-ng.pc
+46ec464b194b14af271e8ab26e91a7788ae48d2d2cf3f69f0d71f74af8f2f017  eval/tools/espeak-ng/lib/libespeak-ng.a
+7e2f48396b9b944a1685d1e8a29f9f9a67f62e22d70812c3b7ab9e47eb676369  eval/tools/espeak-ng/lib/libespeak-ng.la
+522603f7c0d6f32df2b48cace2be24ff850417b25af275d6c0bb2504d7b4377f  eval/tools/espeak-ng/lib/libespeak-ng.so
+522603f7c0d6f32df2b48cace2be24ff850417b25af275d6c0bb2504d7b4377f  eval/tools/espeak-ng/lib/libespeak-ng.so.1
+522603f7c0d6f32df2b48cace2be24ff850417b25af275d6c0bb2504d7b4377f  eval/tools/espeak-ng/lib/libespeak-ng.so.1.1.51
+7e2f48396b9b944a1685d1e8a29f9f9a67f62e22d70812c3b7ab9e47eb676369  eval/tools/espeak-ng/lib/libespeak.la
+e5e9ada4cce8bef6e3d4698bbfc0a7f21fcdd32fa490b2c052d491148a7b3d33  eval/tools/espeak-ng/lib/pkgconfig/espeak-ng.pc
 25729d3bf4c4a0f08da60aea9eb5a0cf352630f83fab1ab0c3955b7740da1776  eval/tools/espeak-ng/share/espeak-ng-data/af_dict
 9954365860682c756c8c4459577d3aa0ab77ad0cba6798b746033ada5c3d4bea  eval/tools/espeak-ng/share/espeak-ng-data/am_dict
 6cf38cedb6693aade49e5a5d27a3c92516a5335125bf85fcae58282e66fb82fd  eval/tools/espeak-ng/share/espeak-ng-data/an_dict
