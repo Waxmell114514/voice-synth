@@ -1,0 +1,8 @@
+{"id": "g004-e00", "parent": "g002-e06", "milestone": "M1", "type": "enabler",
+ "hypothesis": "v2 引擎（3b0439b：1/√A 边界层损耗 + Flanagan 唇辐射、无漂移 LF 气流、擦音谱着色、控制修复）在父参数 g002-e06 上不调参直接评估，作为第 4 代基线与 M1 验收候选",
+ "prediction": {
+   "primary_metric": "T1.formant_rel_error",
+   "expected_delta": "0.0163 → 0.018–0.035（带宽从约 330 Hz 降到约 170–240 Hz、辐射电感使共振峰下移，父参数未针对新内核调过）；仍远低于过关线 0.099",
+   "target_diagnostic": "plausibility 罚项 0.00085（已用 verify_engine 测得，规则变化所致），语境测量失败率 0；T3.cer 0.80–0.88（控制修复对句子可懂度影响方向不确定）"
+ },
+ "written_at": "2026-11-29T13:10Z", "author": "orchestrator"}
