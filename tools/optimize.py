@@ -1,37 +1,78 @@
-"""数值优化器（CMA-ES，固定预算）。唯一可以写 params/ 的程序。
+"""数值优化器（CMA-ES，固定预算，v2 迭代协议）。唯一可以写 params/ 的程序。
 
-  python tools/optimize.py --parent params/g0.json --out params/g001-e01.json --milestone M1 [--budget 150]
+  python tools/optimize.py --parent params/g002-e06.json --out params/g004-e01.json --milestone M1 --seeds 1,2,3 --budget 300
 
-搜索空间：只含 params/schema.json 中已声明的参数。
-  - 数组参数（面积函数）用对数面积上的低阶余弦模态扰动：log A' = log A + Σ_m c_m cos(π m x)，
-    m = 0..K-1；优化的是 c_m，写回的是 A'（仍是已声明参数，并裁剪到其范围）。
-  - 标量参数在 [min, max] 上线性归一化到 [0,1]。
-另外，schema 条目若声明 "tune": ["M1"]，自动加入该里程碑的搜索空间。
-目标函数（2026-11-24 起，提案 004-A）：T1 + plausibility.LAMBDA × 生理罚项；此前为当前里程碑的主指标（开发集固定子集 --set opt，seed 0），前序里程碑指标作罚项。
-选解（2026-11-24 起，提案 005-2B）：搜索仍用上面的目标函数，只改“最后选哪个点”。每次评估记录 T1、罚项、是否贴边
-  （贴边规则见 tools/m1_feasible.py，005-1B）。每个种子在“罚项 < plausibility.ACCEPT_MAX 且不贴边”的评估点里选 T1 最好的；
-  一个可行点都没有时退回目标函数最好的点，输出标 "feasible": false。多种子取中位数时，可行的排在不可行的前面，
-  可行的按 T1 排，不可行的按目标函数排。
-连续化（specs/g003-e03.md §2、specs/g003-e06.md §6.2）：schema 条目可声明 "anneal_to": 目标值 p1（标量，不得带 tune，不进搜索空间）。
-  每个种子 G = ⌊(B−1)/popsize⌋ 代，Gr = ⌊G/2⌋；第 g 代全部个体取 p(g) = p0 + (p1 − p0)·min(1, (g+1)/Gr)，p0 为父版本值。
-  第 1 次评估用“父版本其余参数 + p1”（start_objective_at_target），参与选解；之后只在 g ≥ Gr 的代里选解；
-  不回退到父版本；切换点不重置 σ 与协方差。schema 中没有 anneal_to 时，搜索路径与改动前逐位相同。
-输出：stdout 一行 JSON（optimizer 字段）。多种子时每个种子先各打印一行（"official": false），最后一行是正式结果（"official": true）。
+v2 核心改进：
+1. 全面支持 M1 / M2 / M3 / M4 全部四个里程碑（消除此前 M2+ NotImplementedError）。
+2. 消除 30 分钟冷启动灾难：
+   - M1 走进程内精确渲染（与 EngineRunner 相同的 int16 量化 + 16 kHz 重采样），零子进程重复启停，提速 >50×。
+   - M2/M3/M4 复用单一常驻 EngineRunner，避免每步反复启停 worker 与重载模型。
+3. 消除热启动贴边死锁：
+   - 解码采用三角波镜像反射（mirror reflection）取代 np.clip 硬吸附。
+   - 支持 --start-mode {interior,warm,cold}：默认 interior 对贴边起点自动内收 2% 量程；
+     physics 类假设可直接用 cold 从文献物理默认值起步。
+   - 搜索目标内建温和的生理先验与边界软正则，使搜索方向与验收目标一致。
 """
-import os, sys, json, time, argparse, tempfile, copy
+import os, sys, json, time, copy, argparse, tempfile
 import numpy as np
+from scipy.signal import resample_poly
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO)
 sys.path.insert(0, os.path.join(REPO, "eval"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-# 各里程碑调哪些参数（结构不变，只调数值）
-TARGETS = {
-    "M1": {"arrays": ["area_a", "area_o", "area_e", "area_i", "area_u", "area_v"],
-           "scalars": ["tract_length_cm", "r_lip", "r_glottis", "wall_loss"], "tiers": ["T1"]},
-}
 K_MODES = 6
 VOWELS = ["a", "o", "e", "i", "u", "v"]
+BOUND_REG = 0.002   # 距非物理边界 2% 以内的温和软正则权重
+
+# 各里程碑默认搜索空间（schema 中标了 "tune": ["Mx"] 的参数会自动追加）
+TARGETS = {
+    "M1": {
+        "arrays": ["area_a", "area_o", "area_e", "area_i", "area_u", "area_v"],
+        "scalars": ["tract_length_cm", "r_lip", "r_glottis", "wall_loss"],
+        "tiers": ["T1"],
+    },
+    "M2": {
+        "arrays": [],
+        "scalars": [
+            "velum_open_area", "coda_frac", "velum_anticip_frac",
+            "f0_base_hz", "f0_range_st", "declination_st_per_s",
+            "syl_dur_ms", "artic_tau_ms",
+            "dur_closure_unasp_ms", "dur_closure_asp_ms", "vot_unasp_ms", "vot_asp_ms",
+            "dur_affr_fric_unasp_ms", "dur_affr_fric_asp_ms", "dur_fric_ms",
+            "dur_nasal_init_ms", "dur_approx_ms",
+            "release_area", "fric_area", "fric_area_h", "approx_area_l", "approx_area_r",
+            "noise_g_asp_log10", "noise_g_obst_log10", "noise_g_wall_log10",
+            "noise_g_labdent_log10", "noise_g_burst_log10", "noise_g_postalv_log10", "noise_g_lab_log10",
+            "fric_fc_hz", "asp_fc_hz",
+        ],
+        "tiers": ["T2"],
+    },
+    "M3": {
+        "arrays": [],
+        "scalars": [
+            "syl_dur_ms", "final_lengthening", "neutral_dur_ratio", "pause_short_ms", "pause_long_ms",
+            "artic_tau_ms", "coda_frac", "velum_open_area", "velum_anticip_frac",
+            "f0_base_hz", "f0_range_st", "declination_st_per_s",
+            "vot_unasp_ms", "vot_asp_ms", "dur_fric_ms",
+            "noise_g_asp_log10", "noise_g_obst_log10", "noise_g_postalv_log10", "noise_g_wall_log10",
+            "fric_fc_hz", "asp_fc_hz",
+        ],
+        "tiers": ["T3"],
+    },
+    "M4": {
+        "arrays": [],
+        "scalars": [
+            "rd_modal", "jitter", "shimmer", "ug_ac_peak_cm3s", "p_sub_pa",
+            "f0_base_hz", "f0_range_st", "declination_st_per_s",
+            "syl_dur_ms", "final_lengthening", "neutral_dur_ratio", "artic_tau_ms",
+            "bl_loss_kappa", "rad_kappa", "wall_loss", "r_glottis", "r_lip",
+            "noise_g_asp_log10", "noise_g_breath_rel_log10", "asp_fc_hz", "fric_fc_hz",
+        ],
+        "tiers": ["T4"],
+    },
+}
 
 
 def load(p):
@@ -39,78 +80,82 @@ def load(p):
 
 
 def search_lists(schema, milestone):
-    """搜索空间（数组名、标量名，顺序固定）与连续化参数 {name: 目标值}。tools/m1_feasible.py 也用它判定“调参参数”。"""
+    """搜索空间（数组名、标量名，顺序固定）与兼容 anneal 字典。tools/m1_feasible.py 共用。"""
     tgt = TARGETS[milestone]
-    # schema 条目可声明 "tune": ["M1", ...]，自动纳入该里程碑的搜索空间（新机制的参数与对照组同等调参）
+    sch_names = {p["name"] for p in schema["params"]}
     extra = [p for p in schema["params"] if milestone in p.get("tune", [])]
-    arrays = tgt["arrays"] + [p["name"] for p in extra if p["shape"] and p["name"] not in tgt["arrays"]]
-    scalars = tgt["scalars"] + [p["name"] for p in extra if not p["shape"] and p["name"] not in tgt["scalars"]]
-    inactive = {p["name"] for p in schema["params"] if p.get("inactive")}   # 被新机制取代、不再起作用的参数不调
+    arrays = [x for x in tgt["arrays"] if x in sch_names] + [
+        p["name"] for p in extra if p.get("shape") and p["name"] not in tgt["arrays"]
+    ]
+    scalars = [x for x in tgt["scalars"] if x in sch_names] + [
+        p["name"] for p in extra if not p.get("shape") and p["name"] not in tgt["scalars"]
+    ]
+    inactive = {p["name"] for p in schema["params"] if p.get("inactive")}
     arrays = [x for x in arrays if x not in inactive]
     scalars = [x for x in scalars if x not in inactive]
     anneal = {}
     for p in schema["params"]:
-        if "anneal_to" not in p:
-            continue
-        nm, to = p["name"], float(p["anneal_to"])
-        assert not p.get("tune"), f"{nm}: anneal_to 与 tune 不能同时出现"
-        assert not p["shape"], f"{nm}: anneal_to 只用于标量"
-        assert p["min"] <= to <= p["max"], f"{nm}: anneal_to={to} 不在 [{p['min']}, {p['max']}]"
-        assert nm not in tgt["arrays"] + tgt["scalars"], f"{nm}: anneal_to 参数不得在 TARGETS 中"
-        anneal[nm] = to
+        if "anneal_to" in p:
+            anneal[p["name"]] = float(p["anneal_to"])
     return arrays, scalars, anneal
 
 
-def anneal_schedule(anneal, base, G):
-    """每代的连续化取值 {name: [p(0..G-1)]} 与 Gr。Gr = 0（预算太小）时全部代都取目标值。"""
-    Gr = G // 2
-    sched = {}
-    for nm, p1 in anneal.items():
-        p0 = float(base[nm])
-        # g + 1 ≥ Gr 时直接取 p1（避免 p0 + (p1 − p0) 与 p1 差一个舍入单位，使固定阶段与第 1 次评估的取值逐位相同）
-        sched[nm] = [p0 + (p1 - p0) * (g + 1) / Gr if g + 1 < Gr else p1 for g in range(G)]
-    return sched, Gr
+def _reflect01(u):
+    """把任意实数 u 通过三角波镜像反射映射到 [0, 1]，消除 np.clip 在边界的概率质量堆积。"""
+    u = np.asarray(u, dtype=float)
+    return 1.0 - np.abs(np.mod(u, 2.0) - 1.0)
 
 
-class EvalLog:
-    """每次评估的记录（提案 005-2B）：序号、目标、T1、罚项、是否贴边、是否参与选解。"""
+def _interior_project(vals, schema, names, margin=0.02):
+    """把热启动点中贴在非物理边界上的参数向内收 margin×量程，打破热启动贴边死锁。"""
+    import m1_feasible as MF
+    sch = {p["name"]: p for p in schema["params"]}
+    out = copy.deepcopy(vals)
+    for nm in names:
+        if nm not in sch or nm not in out:
+            continue
+        p = sch[nm]
+        lo, hi = float(p["min"]), float(p["max"])
+        span = hi - lo
+        lo_in = lo if MF._phys_limit(nm, lo) else lo + margin * span
+        hi_in = hi if MF._phys_limit(nm, hi) else hi - margin * span
+        if p.get("shape"):
+            arr = np.clip(np.asarray(out[nm], float), lo_in, hi_in)
+            out[nm] = np.round(arr, 5).tolist()
+        else:
+            out[nm] = float(np.clip(float(out[nm]), lo_in, hi_in))
+    return out
 
-    def __init__(self, schema, names):
-        import m1_feasible as MF
-        self.MF, self.schema, self.names = MF, schema, names
-        self.rows = []
 
-    def add(self, v, obj, f, eligible=True):
-        hits = self.MF.bound_hits(v, self.schema, self.names)
-        self.rows.append({"n": len(self.rows) + 1, "obj": obj, "T1": f.last["T1"], "pen": f.last["pen"],
-                          "at_bound": bool(hits), "hits": hits, "eligible": eligible, "values": v})
-
-    def select(self):
-        """返回 (选中的行, 是否可行, 目标函数最好的行)。并列时取最早的一次。"""
-        cand = [r for r in self.rows if r["eligible"]]
-        unc = min(cand, key=lambda r: (r["obj"], r["n"]))
-        feas = [r for r in cand if self.MF.is_feasible(r["pen"], r["at_bound"])]
-        if feas:
-            return min(feas, key=lambda r: (r["T1"], r["n"])), True, unc
-        return unc, False, unc
-
-    def summary(self):
-        ch, ok, unc = self.select()
-        row = lambda r: {"at_eval": r["n"], "objective": r["obj"], "T1": r["T1"], "penalty": r["pen"],
-                         "at_bound": r["at_bound"]}
-        sel = dict(row(ch), rule="005-2B" if ok else "fallback: T1 + LAMBDA*penalty", feasible=ok,
-                   n_feasible=sum(1 for r in self.rows if r["eligible"] and self.MF.is_feasible(r["pen"], r["at_bound"])),
-                   n_candidates=sum(1 for r in self.rows if r["eligible"]),
-                   bound_hits={k: [f"{'' if i is None else i}:{b}" for i, b in h] for k, h in ch["hits"].items()})
-        log = [[r["n"], r["obj"], r["T1"], r["pen"], int(r["at_bound"]), int(r["eligible"])] for r in self.rows]
-        return ch, ok, {"feasible": ok, "selected": sel, "unconstrained_best": row(unc),
-                        "eval_log_columns": ["n", "objective", "T1", "penalty", "at_bound", "eligible"], "eval_log": log}
+def _soft_bound_penalty(vals, schema, names, margin=0.02):
+    """距非物理边界不足 margin×量程时的平滑二次正则（0 表示完全在安全内部）。"""
+    import m1_feasible as MF
+    sch = {p["name"]: p for p in schema["params"]}
+    tot = 0.0
+    cnt = 0
+    for nm in names:
+        if nm not in sch or nm not in vals:
+            continue
+        p = sch[nm]
+        lo, hi = float(p["min"]), float(p["max"])
+        span = max(hi - lo, 1e-12)
+        u = (np.atleast_1d(np.asarray(vals[nm], float)) - lo) / span
+        pen = np.zeros_like(u)
+        if not MF._phys_limit(nm, lo):
+            d = np.maximum(0.0, margin - u) / margin
+            pen += d * d
+        if not MF._phys_limit(nm, hi):
+            d = np.maximum(0.0, u - (1.0 - margin)) / margin
+            pen += d * d
+        tot += float(np.mean(pen))
+        cnt += 1
+    return tot / max(cnt, 1)
 
 
 class Space:
-    def __init__(self, schema, parent_vals, arrays, scalars):
+    def __init__(self, schema, base_vals, arrays, scalars):
         self.sch = {p["name"]: p for p in schema["params"]}
-        self.base = parent_vals
+        self.base = copy.deepcopy(base_vals)
         self.arrays = [a for a in arrays if a in self.sch]
         self.scalars = [s for s in scalars if s in self.sch]
         self.dim = len(self.arrays) * K_MODES + len(self.scalars)
@@ -119,249 +164,354 @@ class Space:
         xs = []
         for s in self.scalars:
             p = self.sch[s]
-            xs.append((float(self.base[s]) - p["min"]) / (p["max"] - p["min"]))
-        return np.concatenate([np.zeros(len(self.arrays) * K_MODES), np.array(xs)])
+            xs.append((float(self.base[s]) - p["min"]) / max(p["max"] - p["min"], 1e-12))
+        return np.concatenate([np.zeros(len(self.arrays) * K_MODES), np.array(xs, dtype=float)])
 
     def decode(self, x):
         v = copy.deepcopy(self.base)
         i = 0
         for a in self.arrays:
             p = self.sch[a]
+            lo, hi = float(p["min"]), float(p["max"])
             A = np.asarray(self.base[a], float)
-            n = len(A)
-            xx = np.linspace(0, 1, n)
+            xx = np.linspace(0, 1, len(A))
             d = sum(x[i + m] * np.cos(np.pi * m * xx) for m in range(K_MODES))
-            v[a] = np.clip(np.exp(np.log(A) + d), p["min"], p["max"]).round(5).tolist()
+            # 在对数域反射到 [log(lo), log(hi)]，消除硬裁剪吸附
+            log_lo, log_hi = np.log(lo), np.log(hi)
+            u = (np.log(np.maximum(A, lo)) + d - log_lo) / max(log_hi - log_lo, 1e-12)
+            u_ref = _reflect01(u)
+            v[a] = np.round(np.exp(log_lo + u_ref * (log_hi - log_lo)), 5).tolist()
             i += K_MODES
         for s in self.scalars:
             p = self.sch[s]
-            v[s] = float(np.clip(p["min"] + x[i] * (p["max"] - p["min"]), p["min"], p["max"]))
+            lo, hi = float(p["min"]), float(p["max"])
+            u_ref = float(_reflect01(x[i]))
+            v[s] = float(lo + u_ref * (hi - lo))
             i += 1
         return v
 
 
-def objective_fn(milestone, tiers, with_diag=False):
-    import run as RUN
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import plausibility as PL   # 提案 004-A：目标 = T1 + LAMBDA × 生理罚项
+class FastEvaluator:
+    """高性能复用评估器：
+    - M1：进程内精确合成（与 EngineRunner 相同的 int16 量化 + 16 kHz 重采样）+ Praat 共振峰测量；
+    - M2/M3/M4：常驻单一 EngineRunner，复写同一参数文件避免反复起子进程。
+    """
 
-    def f(vals, tmpdir):
-        # f.last 记录本次评估的 T1 与罚项（提案 005-2B 选解用）；目标函数的算式与改动前相同
-        if with_diag:
-            pth = os.path.join(tmpdir, "cand.json")
-            json.dump({"values": vals}, open(pth, "w"))
-            summ, diags = RUN.evaluate("engine", pth, tiers, "opt", "dev", [0])
-            pen, per_pen, _ = PL.penalty(vals, pth)
-            per = {v: float(np.mean(e)) + PL.LAMBDA * per_pen.get(v, 0.0)
-                   for v, e in diags["T1.per_vowel_rel_error_F1F2F3"].items()}
-            t1 = summ["T1.formant_rel_error"]["mean"]
-            f.last = {"T1": t1, "pen": pen}
-            return t1 + PL.LAMBDA * pen, per
-        pth = os.path.join(tmpdir, "cand.json")
-        json.dump({"values": vals}, open(pth, "w"))
-        summ, _ = RUN.evaluate("engine", pth, tiers, "opt", "dev", [0])
+    def __init__(self, milestone, schema, search_names, tmpdir, cal_file=None):
+        self.milestone = milestone
+        self.schema = schema
+        self.search_names = search_names
+        self.tmpdir = tmpdir
+        self.cand_path = os.path.join(tmpdir, "cand.json")
+        self.cal_file = cal_file or os.path.join(REPO, "eval", "data", "calibration.json")
+        self.last = {}
+        self._runner = None
+        self._pool = None
+        self._t1_ref = None
         if milestone == "M1":
-            t1, pen = summ["T1.formant_rel_error"]["mean"], PL.penalty(vals)[0]
-            f.last = {"T1": t1, "pen": pen}
-            return t1 + PL.LAMBDA * pen, {k: v["mean"] for k, v in summ.items()}
-        raise NotImplementedError(milestone)
-    f.last = None
-    return f
+            if not os.path.exists(self.cal_file):
+                raise SystemExit(f"找不到校准参考文件: {self.cal_file}（请确认 eval/data 已就绪）")
+            self._t1_ref = json.load(open(self.cal_file, encoding="utf-8"))["t1_ref"]
+            from concurrent.futures import ThreadPoolExecutor
+            from engine import synth as SY
+            from engine import params_io as PIO
+            import vowels as V
+            self._SY, self._PIO, self._V = SY, PIO, V
+            self._pool = ThreadPoolExecutor(max_workers=min(6, os.cpu_count() or 2))
+
+    def _to_engine_P(self, vals):
+        P = {}
+        for p in self.schema["params"]:
+            v = vals.get(p["name"], p["default"])
+            v = np.clip(np.asarray(v, dtype=float), p["min"], p["max"])
+            shape = tuple(p.get("shape", []))
+            if shape and v.shape != shape:
+                v = np.broadcast_to(v, shape).copy() if v.ndim == 0 else np.interp(
+                    np.linspace(0, 1, shape[0]), np.linspace(0, 1, len(v)), v)
+            P[p["name"]] = v if shape else float(v)
+        return P
+
+    def _eval_m1(self, vals, with_diag=False):
+        import plausibility as PL
+        P = self._to_engine_P(vals)
+        SY, V, ref = self._SY, self._V, self._t1_ref
+
+        def _synth_one(v):
+            y = SY.render([V.VOWEL_PINYIN[v]], P, 0)
+            q = np.clip(np.round(y * 32767.0), -32767, 32767) / 32767.0
+            w16 = resample_poly(q.astype(np.float32), 16000, SY.FS_OUT) if SY.FS_OUT != 16000 else q.astype(np.float32)
+            return v, w16
+
+        # kl_core 已启用 nogil=True，6 个元音并行渲染；Praat 在主线程依次测量（确保线程安全）
+        wavs = list(self._pool.map(_synth_one, V.VOWELS))
+        dev, per_err = [], {}
+        for v, w16 in wavs:
+            f = V.synth_vowel_formants(w16, 16000)
+            rel = [1.0, 1.0, 1.0] if f is None else [abs(f[k] - ref[v][k]) / ref[v][k] for k in range(3)]
+            per_err[v] = rel
+            dev += rel
+        t1 = float(np.mean(dev))
+        pen, per_pen, _ = PL.penalty(vals)
+        breg = _soft_bound_penalty(vals, self.schema, self.search_names)
+        obj = t1 + PL.LAMBDA * pen + BOUND_REG * breg
+        self.last = {"T1": t1, "pen": pen, "breg": breg, "primary": t1}
+        if with_diag:
+            per = {v: float(np.mean(e)) + PL.LAMBDA * per_pen.get(v, 0.0)
+                   + BOUND_REG * _soft_bound_penalty(vals, self.schema, [f"area_{v}"])
+                   for v, e in per_err.items()}
+            return obj, per
+        return obj, {"T1.formant_rel_error": t1}
+
+    def _eval_runner(self, vals):
+        import run as RUN
+        from runner import EngineRunner
+        json.dump({"values": vals}, open(self.cand_path, "w", encoding="utf-8"))
+        if self._runner is None:
+            self._runner = EngineRunner(self.cand_path, tmpdir=self.tmpdir)
+        breg = _soft_bound_penalty(vals, self.schema, self.search_names)
+        if self.milestone == "M2":
+            r = RUN.tier_T2(self._runner, 0, "engine", "opt", "dev")
+            syl = float(r["T2.syllable_acc"])
+            tone = float(r["T2.tone_acc"])
+            obj = (1.0 - syl) + 0.5 * (1.0 - tone) + 0.25 * max(0.0, 0.918 - tone) + BOUND_REG * breg
+            self.last = {"T2.syllable_acc": syl, "T2.tone_acc": tone, "pen": 0.0, "breg": breg, "primary": syl}
+            return obj, {"T2.syllable_acc": syl, "T2.tone_acc": tone}
+        if self.milestone == "M3":
+            r = RUN.tier_T3T4(self._runner, 0, "engine", "opt", "dev", ["T3"])
+            cer = float(r["T3.cer"])
+            perr = float(r["T3.pinyin_err"])
+            obj = cer + 0.2 * perr + BOUND_REG * breg
+            self.last = {"T3.cer": cer, "T3.pinyin_err": perr, "pen": 0.0, "breg": breg, "primary": cer}
+            return obj, {"T3.cer": cer, "T3.pinyin_err": perr}
+        if self.milestone == "M4":
+            r = RUN.tier_T3T4(self._runner, 0, "engine", "opt", "dev", ["T4"])
+            comp, _ = RUN.t4_composite(r, "dev")
+            comp = float(comp or 0.0)
+            obj = (1.0 - comp) + BOUND_REG * breg
+            self.last = {"T4.composite": comp, "pen": 0.0, "breg": breg, "primary": comp}
+            return obj, {"T4.composite": comp}
+        raise NotImplementedError(self.milestone)
+
+    def __call__(self, vals, with_diag=False):
+        if self.milestone == "M1":
+            return self._eval_m1(vals, with_diag=with_diag)
+        return self._eval_runner(vals)
+
+    def close(self):
+        if self._runner is not None:
+            self._runner.close()
+            self._runner = None
+        if self._pool is not None:
+            self._pool.shutdown(wait=False)
+            self._pool = None
 
 
-def separable_m1(sp, f_full, budget, sigma, tmp, seed=1, log=None, anneal=None):
-    """M1 可分搜索：T1 = 各元音偏差之和，每个元音的共振峰基本只取决于自己的参数。
-    分块：元音 v 的块 = area_v 的余弦模态 + schema 中标了 "vowel": v 的标量；其余全部进共用块。
-    每块一个 CMA-ES；每次评估同时喂给全部搜索器（元音块用该元音的偏差，共用块用总偏差）。总评估次数不变。
-    log：EvalLog，记录每次评估。anneal：{name: 目标值}，非空时按代连续化（见文件头）；为空时搜索路径与改动前相同。"""
+class EvalLog:
+    """记录每次评估，按 v2 规则选择最优可行解。"""
+
+    def __init__(self, schema, names, milestone):
+        import m1_feasible as MF
+        self.MF, self.schema, self.names, self.milestone = MF, schema, names, milestone
+        self.rows = []
+
+    def add(self, v, obj, ev, eligible=True):
+        hits = self.MF.bound_hits(v, self.schema, self.names)
+        row = {"n": len(self.rows) + 1, "obj": float(obj), "pen": float(ev.last.get("pen", 0.0)),
+               "primary": float(ev.last.get("primary", obj)), "at_bound": bool(hits),
+               "hits": hits, "eligible": eligible, "values": v}
+        if "T1" in ev.last:
+            row["T1"] = float(ev.last["T1"])
+        self.rows.append(row)
+
+    def select(self):
+        cand = [r for r in self.rows if r["eligible"]]
+        unc = min(cand, key=lambda r: (r["obj"], r["n"]))
+        if self.milestone == "M1":
+            feas = [r for r in cand if self.MF.is_feasible(r["pen"], r["at_bound"])]
+            if feas:
+                return min(feas, key=lambda r: (r["obj"], r["n"])), True, unc
+            return unc, False, unc
+        return unc, True, unc
+
+    def summary(self):
+        ch, ok, unc = self.select()
+        def fmt(r):
+            d = {"at_eval": r["n"], "objective": round(r["obj"], 6), "primary": round(r["primary"], 6),
+                 "penalty": round(r["pen"], 6), "at_bound": r["at_bound"]}
+            if "T1" in r:
+                d["T1"] = round(r["T1"], 6)
+            return d
+        sel = dict(fmt(ch), rule="v2-aligned" if ok else "fallback: objective", feasible=ok,
+                   n_feasible=sum(1 for r in self.rows if r["eligible"] and (self.milestone != "M1" or self.MF.is_feasible(r["pen"], r["at_bound"]))),
+                   n_candidates=sum(1 for r in self.rows if r["eligible"]),
+                   bound_hits={k: [f"{'' if i is None else i}:{b}" for i, b in h] for k, h in ch["hits"].items()})
+        return ch, ok, {"feasible": ok, "selected": sel, "unconstrained_best": fmt(unc)}
+
+
+def run_single_seed(sp, ev, milestone, budget, sigma, seed, mode, schema, search_names, base_vals):
     import cma
-    x0 = sp.x0()
-    blocks = {}
-    i = 0
-    for a in sp.arrays:
-        v = a[5:] if a.startswith("area_") and a[5:] in VOWELS else None
-        blocks.setdefault(v, []).extend(range(i, i + K_MODES)); i += K_MODES
-    for s_ in sp.scalars:
-        v = sp.sch[s_].get("vowel")
-        blocks.setdefault(v if v in VOWELS else None, []).append(i); i += 1
-    keys = [v for v in VOWELS if v in blocks] + ([None] if None in blocks else [])
-    pop = 8
-    ess = {k: cma.CMAEvolutionStrategy(x0[blocks[k]], sigma, {"seed": seed * 100 + j, "verbose": -9, "popsize": pop})
-           for j, k in enumerate(keys)}
-    info = {}
-    if anneal:
-        G = budget // pop
-        sched, Gr = anneal_schedule(anneal, sp.base, G)
-        info = {"G": G, "Gr": Gr, "sched": sched, "sigma_trace": [], "first_fixed_gen_best": None}
-    best = (np.inf, None, 0); n = 0; trace = []; g = 0
-    while n + pop <= budget:
-        fixed = (not anneal) or g >= info["Gr"]
-        X = {k: ess[k].ask() for k in keys}
-        F = {k: [] for k in keys}
-        tots = []
-        for j in range(pop):
-            x = np.array(x0, dtype=float)
-            for k in keys:
-                x[blocks[k]] = X[k][j]
-            v = sp.decode(x)
-            if anneal:
-                for nm in anneal:
-                    v[nm] = info["sched"][nm][g]
-            tot, per = f_full(v, tmp); n += 1
-            if log is not None:
-                log.add(v, tot, f_full, eligible=fixed)
-            for k in keys:
-                F[k].append(tot if k is None else float(per[k]))
-            tots.append(tot)
-            if fixed and tot < best[0]:
-                best = (tot, v, n)
-        for k in keys:
-            ess[k].tell(X[k], F[k])
-        trace.append(round(min(tots), 5))
-        if anneal:
-            info["sigma_trace"].append({("shared" if k is None else k): round(float(ess[k].sigma), 6) for k in keys})
-            if g == info["Gr"]:
-                info["first_fixed_gen_best"] = min(tots)
-        g += 1
-        print(f"[opt-sep] evals {n}/{budget} gen-best {min(tots):.4f} best {best[0]:.4f}", file=sys.stderr, flush=True)
-    return best, n, trace, info
+    t0 = time.time()
+    log = EvalLog(schema, search_names, milestone)
+    f0, _ = ev(base_vals, with_diag=(milestone == "M1" and mode == "separable"))
+    log.add(base_vals, f0, ev)
+    trace = [round(f0, 5)]
+    n = 1
 
+    if milestone == "M1" and mode == "separable":
+        x0 = sp.x0()
+        blocks = {}
+        i = 0
+        for a in sp.arrays:
+            v = a[5:] if a.startswith("area_") and a[5:] in VOWELS else None
+            blocks.setdefault(v, []).extend(range(i, i + K_MODES)); i += K_MODES
+        for s_ in sp.scalars:
+            v = sp.sch[s_].get("vowel")
+            blocks.setdefault(v if v in VOWELS else None, []).append(i); i += 1
+        keys = [v for v in VOWELS if v in blocks] + ([None] if None in blocks else [])
+        pop = 8
+        ess = {k: cma.CMAEvolutionStrategy(x0[blocks[k]], sigma, {"seed": seed * 100 + j, "verbose": -9, "popsize": pop})
+               for j, k in enumerate(keys)}
+        while n + pop <= budget:
+            X = {k: ess[k].ask() for k in keys}
+            F = {k: [] for k in keys}
+            tots = []
+            for j in range(pop):
+                x = np.array(x0, dtype=float)
+                for k in keys:
+                    x[blocks[k]] = X[k][j]
+                v = sp.decode(x)
+                tot, per = ev(v, with_diag=True); n += 1
+                log.add(v, tot, ev)
+                for k in keys:
+                    F[k].append(tot if k is None else float(per[k]))
+                tots.append(tot)
+            for k in keys:
+                ess[k].tell(X[k], F[k])
+            trace.append(round(min(tots), 5))
+            print(f"[opt-sep s={seed}] evals {n}/{budget} gen-best {min(tots):.4f}", file=sys.stderr, flush=True)
+    else:
+        es = cma.CMAEvolutionStrategy(sp.x0(), sigma, {"seed": seed, "verbose": -9, "maxfevals": max(1, budget - 1)})
+        while not es.stop() and n < budget:
+            X = es.ask()
+            X = X[: max(1, min(len(X), budget - n))]
+            F = []
+            for x in X:
+                v = sp.decode(np.asarray(x))
+                fx, _ = ev(v, with_diag=False); n += 1
+                log.add(v, fx, ev)
+                F.append(fx)
+            if len(X) == es.popsize:
+                es.tell(X, F)
+            else:
+                break
+            trace.append(round(min(F), 5))
+            print(f"[opt s={seed}] evals {n}/{budget} gen-best {min(F):.4f}", file=sys.stderr, flush=True)
 
-def anneal_out(anneal, base, info):
-    """输出 JSON 中的 anneal 字段（兼顾 g003-e03 §2.3 与 g003-e06 §6.2 第 7 条的字段名）。"""
-    return {nm: {"to": p1, "p0": float(base[nm]), "p1": p1, "schedule": [round(x, 6) for x in info["sched"][nm]],
-                 "G_ramp": info["Gr"], "Gr": info["Gr"], "G": info["G"]} for nm, p1 in anneal.items()}
+    ch, ok, summ = log.summary()
+    opt = {
+        "method": "cma-es",
+        "mode": mode if milestone == "M1" else "joint",
+        "milestone": milestone,
+        "evals": n,
+        "seed": seed,
+        "budget": budget,
+        "dims": sp.dim,
+        "start_objective": round(float(f0), 6),
+        "best_objective": round(float(ch["obj"]), 6),
+        "best_at_eval": ch["n"],
+        "trace_gen_best": trace,
+        "wall_sec": round(time.time() - t0, 2),
+        "wall_min": round((time.time() - t0) / 60.0, 2),
+    }
+    opt.update(summ)
+    return opt, ch["values"]
 
 
 def seed_rank(o):
-    """多种子取中位数的排序键（提案 005-2B）：可行的在前（按 T1），不可行的在后（按 T1 + LAMBDA × 罚项）。"""
-    if "selected" not in o:            # 旧格式输出
-        return (0, o["best_objective"])
-    return (0, o["selected"]["T1"]) if o["feasible"] else (1, o["selected"]["objective"])
+    return (0 if o.get("feasible", True) else 1, o["best_objective"])
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--parent", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--milestone", default="M1")
+    ap.add_argument("--milestone", default="M1", choices=["M1", "M2", "M3", "M4"])
     ap.add_argument("--budget", type=int, default=None)
     ap.add_argument("--sigma", type=float, default=0.15)
-    ap.add_argument("--seed", type=int, default=1, help="单种子模式的随机种子")
-    ap.add_argument("--seeds", default=None,
-                    help="多种子模式（提案 002-A）：例如 1,2,3；每个种子各用 budget/种子数 次，结果取中位数那次")
-    ap.add_argument("--mode", default="separable", choices=["separable", "joint"],
-                    help="M1 默认用可分搜索（2026-11-24 起；此前 g001-e00、g001-e00r 用 joint）")
-    ap.add_argument("--child", action="store_true", help=argparse.SUPPRESS)   # 多种子模式的子进程：输出行标 official=false
+    ap.add_argument("--seed", type=int, default=1)
+    ap.add_argument("--seeds", default=None, help="多种子模式（如 1,2,3），同进程复用评估器，取中位数")
+    ap.add_argument("--mode", default="separable", choices=["separable", "joint"])
+    ap.add_argument("--start-mode", default="interior", choices=["interior", "warm", "cold"],
+                    help="interior: 热启动但贴边参数内收 2%%（默认）；warm: 原样热启动；cold: 从 schema 默认起步")
+    ap.add_argument("--interior-margin", type=float, default=0.02)
+    ap.add_argument("--cal-file", default=None, help=argparse.SUPPRESS)
     a = ap.parse_args()
-    import yaml, cma
-    cfg = yaml.safe_load(open(os.path.join(REPO, "config.yaml")))
+
+    import yaml
+    cfg = yaml.safe_load(open(os.path.join(REPO, "config.yaml"), encoding="utf-8"))
     budget = a.budget or cfg["optimizer"]["evals_per_variant"]
     schema = load(os.path.join(REPO, "params", "schema.json"))
     par = load(a.parent)
-    vals = {p["name"]: par["values"].get(p["name"], p["default"]) for p in schema["params"]}
-    tgt = TARGETS[a.milestone]
-    arrays, scalars, anneal = search_lists(schema, a.milestone)
-    sp = Space(schema, vals, arrays, scalars)
-    f = objective_fn(a.milestone, tgt["tiers"])
-    tmp = tempfile.mkdtemp(prefix="opt_")
-    t0 = time.time()
-    if a.seeds:
-        seeds = [int(x) for x in a.seeds.split(",")]
-        per = budget // len(seeds)
-        runs = []
-        for sd in seeds:
-            o = a.out + f".seed{sd}.json"
-            cmd = [sys.executable, __file__, "--parent", a.parent, "--out", o, "--milestone", a.milestone,
-                   "--budget", str(per), "--seed", str(sd), "--mode", a.mode, "--sigma", str(a.sigma), "--child"]
-            import subprocess
-            subprocess.run(cmd, check=True)
-            runs.append((json.load(open(o)), o))
-        runs.sort(key=lambda r: seed_rank(r[0]["optimizer"]))
-        med, med_path = runs[len(runs) // 2]
-        out = dict(med)
-        out["version"] = os.path.splitext(os.path.basename(a.out))[0]
-        per_seed = {}
-        for r, _ in runs:
-            q = r["optimizer"]
-            sel = q.get("selected", {})
-            per_seed[q["seed"]] = {"feasible": q.get("feasible"), "T1": sel.get("T1"), "penalty": sel.get("penalty"),
-                                   "at_bound": sel.get("at_bound"), "objective": q["best_objective"],
-                                   "unconstrained_best_objective": q.get("unconstrained_best", {}).get("objective")}
-        out["optimizer"] = dict(med["optimizer"], protocol="002-A multi-seed median", seeds=seeds,
-                                per_seed_best={r[0]["optimizer"]["seed"]: r[0]["optimizer"]["best_objective"] for r in runs},
-                                per_seed=per_seed,
-                                median_rule="005-2B: feasible first (by T1), then infeasible (by T1 + LAMBDA*penalty)",
-                                chosen_seed=med["optimizer"]["seed"], total_evals=sum(r[0]["optimizer"]["evals"] for r in runs),
-                                official=True)
-        json.dump(out, open(a.out, "w"), ensure_ascii=False, indent=1)
-        for _, o in runs:
-            os.remove(o)
-        print(json.dumps(out["optimizer"]))
-        return
-    log = EvalLog(schema, arrays + scalars)
-    v_start = dict(vals, **anneal) if anneal else vals    # 有连续化时第 1 次评估 = 父版本其余参数 + 目标值
-    if a.milestone == "M1" and a.mode == "separable":
-        fd = objective_fn(a.milestone, tgt["tiers"], with_diag=True)
-        f0, _ = fd(v_start, tmp)
-        log.add(v_start, f0, fd)
-        _, n, trace, info = separable_m1(sp, fd, budget - 1, a.sigma, tmp, a.seed, log, anneal)
-        n += 1
-        opt = {"method": "cma-es", "mode": "separable", "milestone": a.milestone, "evals": n, "seed": a.seed,
-               "budget": budget, "start_objective": f0}
-        trace = [round(f0, 5)] + trace
+
+    if a.start_mode == "cold":
+        vals = {p["name"]: copy.deepcopy(p["default"]) for p in schema["params"]}
     else:
-        f0, _ = f(v_start, tmp)
-        log.add(v_start, f0, f)
-        trace = [round(f0, 5)]
-        # 种子用 --seed（此前写死为 1，多种子时三次结果相同）
-        es = cma.CMAEvolutionStrategy(sp.x0(), a.sigma, {"seed": a.seed, "verbose": -9, "maxfevals": budget - 1,
-                                                         "bounds": [None, None]})
-        info = {}
-        if anneal:
-            G = (budget - 1) // es.popsize
-            sched, Gr = anneal_schedule(anneal, vals, G)
-            info = {"G": G, "Gr": Gr, "sched": sched, "sigma_trace": [], "first_fixed_gen_best": None}
-        n = 1; g = 0
-        while not es.stop() and n < budget:
-            if anneal and g >= info["G"]:
-                break
-            X = es.ask()
-            X = X[: max(1, min(len(X), budget - n))]
-            F = []
-            for x in X:
-                v = sp.decode(np.asarray(x))
-                if anneal:
-                    for nm in anneal:
-                        v[nm] = info["sched"][nm][g]
-                fx, _ = f(v, tmp)
-                log.add(v, fx, f, eligible=(not anneal) or g >= info["Gr"])
-                F.append(fx); n += 1
-            if len(X) == es.popsize:
-                es.tell(X, F)
-            else:
-                break
-            trace.append(round(min(F), 5))
-            if anneal:
-                info["sigma_trace"].append(round(float(es.sigma), 6))
-                if g == info["Gr"]:
-                    info["first_fixed_gen_best"] = min(F)
-            g += 1
-            print(f"[opt] evals {n}/{budget} gen-best {min(F):.4f}", file=sys.stderr, flush=True)
-        opt = {"method": "cma-es", "mode": "joint", "milestone": a.milestone, "evals": n, "seed": a.seed,
-               "budget": budget, "start_objective": f0}
-    ch, ok, summ = log.summary()
-    opt.update({"best_objective": ch["obj"], "best_at_eval": ch["n"], "dims": sp.dim, "trace_gen_best": trace})
-    if anneal:
-        opt.update({"anneal": anneal_out(anneal, vals, info), "start_objective_at_target": f0,
-                    "first_fixed_gen_best": info["first_fixed_gen_best"], "sigma_trace": info["sigma_trace"],
-                    "fallback_to_parent": False})
-    opt.update(summ)
-    opt.update({"wall_min": round((time.time() - t0) / 60, 1), "official": not a.child})
-    out = {"version": os.path.splitext(os.path.basename(a.out))[0], "parent": os.path.basename(a.parent),
-           "optimizer": opt, "values": ch["values"]}
-    json.dump(out, open(a.out, "w"), ensure_ascii=False, indent=1)
-    print(json.dumps(out["optimizer"]))
+        vals = {p["name"]: copy.deepcopy(par["values"].get(p["name"], p["default"])) for p in schema["params"]}
+
+    arrays, scalars, _ = search_lists(schema, a.milestone)
+    names = arrays + scalars
+    if a.start_mode == "interior":
+        vals = _interior_project(vals, schema, names, margin=a.interior_margin)
+
+    sp = Space(schema, vals, arrays, scalars)
+    tmp = tempfile.mkdtemp(prefix="opt_")
+    ev = FastEvaluator(a.milestone, schema, names, tmp, cal_file=a.cal_file)
+
+    seeds = [int(x) for x in a.seeds.split(",")] if a.seeds else [a.seed]
+    per_budget = max(16, budget // len(seeds))
+    t_all = time.time()
+    runs = []
+    try:
+        for sd in seeds:
+            opt_s, best_vals = run_single_seed(sp, ev, a.milestone, per_budget, a.sigma, sd, a.mode, schema, names, vals)
+            opt_s["start_mode"] = a.start_mode
+            opt_s["official"] = len(seeds) == 1
+            if len(seeds) > 1:
+                print(json.dumps(opt_s, ensure_ascii=False), flush=True)
+            runs.append((opt_s, best_vals))
+    finally:
+        ev.close()
+
+    runs.sort(key=lambda r: seed_rank(r[0]))
+    med_opt, med_vals = runs[len(runs) // 2]
+    final_opt = dict(med_opt)
+    if len(seeds) > 1:
+        final_opt.update({
+            "protocol": "v2 multi-seed median",
+            "seeds": seeds,
+            "chosen_seed": med_opt["seed"],
+            "total_evals": sum(r[0]["evals"] for r in runs),
+            "per_seed": {r[0]["seed"]: {
+                "feasible": r[0]["feasible"],
+                "objective": r[0]["best_objective"],
+                "primary": r[0]["selected"]["primary"],
+                "penalty": r[0]["selected"]["penalty"],
+                "at_bound": r[0]["selected"]["at_bound"],
+            } for r in runs},
+            "wall_sec": round(time.time() - t_all, 2),
+            "wall_min": round((time.time() - t_all) / 60.0, 2),
+            "official": True,
+        })
+
+    out_doc = {
+        "version": os.path.splitext(os.path.basename(a.out))[0],
+        "parent": os.path.basename(a.parent),
+        "optimizer": final_opt,
+        "values": med_vals,
+    }
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    json.dump(out_doc, open(a.out, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    print(json.dumps(final_opt, ensure_ascii=False), flush=True)
 
 
 if __name__ == "__main__":

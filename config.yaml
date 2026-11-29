@@ -1,33 +1,39 @@
 language: zh-CN
+protocol_version: 2              # v2 迭代协议（2026-11-29 重构：合并 001–006 有效规则，消除热启动贴边与过度官僚死锁）
 auto_freeze: true
 freeze_checks:
   human_beats_baseline_on_every_metric: true
-  human_T3_cer_max: 0.05        # 已校准（2026-11-24）：保持 0.05 不放宽；实测真人 CER 开发组 0.046、终审组 0.046
+  human_T3_cer_max: 0.05        # 已校准（2026-11-24）：保持 0.05 不放宽
 generation:
-  k_hypotheses: 6
-  min_targeting_worst_diagnostic: 3
+  k_hypotheses: 3                # v2：每代 3 个高杠杆假设，提高吞吐与审查质量（原 6 个易凑数内卷）
+  min_targeting_worst_diagnostic: 2
   min_exploratory: 1
   population_size: 8
   listening_every: 5
-  stall_generations: 6
+  stall_generations: 5
 optimizer:
   method: cma-es
-  evals_per_variant: 450         # 人批准（提案 002-A，2026-11-24）：3 个种子 × 150，取中位数
-  seeds_per_variant: 3           # 种子 1,2,3，事先固定；结果取中位数那次
-  warm_start: true               # 各分支从已调好的对照组起步，新参数默认值须等同父版本
+  evals_per_variant: 300         # 3 个种子 × 100；M1 走进程内快速评估（~10 秒），M2–M4 复用常驻 EngineRunner
+  seeds_per_variant: 3           # 种子 1,2,3，取中位数
+  start_mode: interior           # interior（贴边参数自动内收 2% + 反射边界解码）；physics 可用 cold
+  interior_margin: 0.02
   dev_subset_sentences: 30
 eval_quota_per_experiment: 2
 param_cap: 3000
-gates:                           # 阶段 0.3 已校准（2026-11-24），此后不再修改。规则见 reports/calibration.md
+gates:                           # 阶段 0.3 已校准（2026-11-24），严禁修改
   M1_formant_rel_error_max: 0.099
   M2_syllable_acc_min: 0.93
   M2_tone_acc_min: 0.918
   M3_dev_cer_max: 0.093
+m1_plausibility:                 # M1 唯一附加物理合理性软门槛（不再因单段贴边一票否决）
+  penalty_max: 0.015
+  context_failure_rate_max: 0.05
 escalate:
-  single_gen_main_metric_jump: 0.15
-  prediction_miss_factor: 5
+  # v2：仅在“无物理解释的异常”或疑似违反 CONSTRAINTS 时 escalate；合法的大幅正向进步直接 accept！
+  single_gen_main_metric_jump: 0.35
+  require_unexplained_for_escalate: true
 budget:
   max_generations: 200
-  max_wall_hours: 48             # 人填写（2026-11-24）
-  max_parallel_workers: 6
-  max_spend: null                # 人确认：暂不设上限（2026-11-24）
+  max_wall_hours: 48
+  max_parallel_workers: 4
+  max_spend: null

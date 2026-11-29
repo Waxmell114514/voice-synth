@@ -27,12 +27,13 @@ FMIN, FMAX, B_NONFORMANT = 50.0, 5000.0, 1500.0
 FS_AUDIO = 22050
 NFFT = 1 << 16
 KNOWN_ARGS = {"n", "block", "A", "An", "Avp", "kv", "ug", "noise", "nidx", "ngain", "r_g", "r_lip", "r_nose",
-              "mu", "f", "b", "fn", "bn", "want_energy", "rad_kappa", "length_cm", "w", "kappa_bl", "dx_cm"}
+              "mu", "f", "b", "fn", "bn", "want_energy", "gsrc", "gidx", "rad_kappa", "length_cm", "w",
+              "kappa_bl", "dx_cm"}
 
 
 # ------------------------------------------------------------------ 引擎树
 class Engine:
-    """从 root 导入 engine.*（清掉已导入的 engine 模块，做法同 tools/dynamic_t0_check.py）。"""
+    """从 root 导入 engine.*，直接校验并调用 kl_core（消除只走 kl_run 漏测新物理的盲区）。"""
 
     def __init__(self, root):
         self.root = os.path.abspath(root)
@@ -46,11 +47,12 @@ class Engine:
         sys.path.remove(self.root)
         self.KL, self.SY, self.PIO, self.LF = KL, SY, PIO, LF
         self.N = SY.N_SECT
-        fn = getattr(KL.kl_run, "py_func", KL.kl_run)
+        self.kernel = getattr(KL, "kl_core", KL.kl_run)
+        fn = getattr(self.kernel, "py_func", self.kernel)
         self.argnames = list(inspect.signature(fn).parameters)
         bad = [a for a in self.argnames if a not in KNOWN_ARGS]
         if bad:
-            raise SystemExit(f"kl_run 有不认识的参数 {bad}，不猜默认值（specs/g003-e02.md §2.3）")
+            raise SystemExit(f"kl_core 有不认识的参数 {bad}，拒绝静默漏测（Critic gen3 必改项）")
         self.has_w = "w" in self.argnames
         sch = {p["name"] for p in PIO.load_schema()["params"]}
         self.schema_names = sch
@@ -66,16 +68,17 @@ class Engine:
                 "engine_dirty": bool(git("status", "--porcelain", "--", "engine"))}
 
     def kl(self, n, A, ug, term, f, b, w):
-        """按参数名调用 kl_run。term: r_g, r_lip, mu, L, kv, rad_kappa, kappa_bl。"""
+        """按参数名直接调用 kl_core。term: r_g, r_lip, mu, L, kv, rad_kappa, kappa_bl。"""
         N = self.N
         val = {"n": n, "block": n, "A": np.ascontiguousarray(np.asarray(A, float)[None, :]),
                "An": np.full(8, 1.0), "Avp": np.zeros(1), "kv": int(term["kv"]), "ug": ug, "noise": np.zeros(n),
                "nidx": np.full(1, -1, dtype=np.int64), "ngain": np.zeros(1),
                "r_g": float(term["r_g"]), "r_lip": float(term["r_lip"]), "r_nose": 0.9, "mu": float(term["mu"]),
                "f": f, "b": b, "fn": np.zeros(8), "bn": np.zeros(8), "want_energy": False,
+               "gsrc": np.zeros(1), "gidx": -1,
                "rad_kappa": float(term.get("rad_kappa", 0.0)), "length_cm": float(term["L"]), "w": w,
                "kappa_bl": float(term.get("kappa_bl", 0.0)), "dx_cm": float(term["L"]) / N}
-        return self.KL.kl_run(*[val[a] for a in self.argnames])
+        return self.kernel(*[val[a] for a in self.argnames])
 
     def fs_sim(self, L):
         return float(self.KL.sim_rate(L, self.N, FS_AUDIO)[0])
@@ -86,11 +89,11 @@ def terminals(E, P):
          "kv": int(np.clip(round(P["velum_pos_frac"] * (E.N - 1)), 1, E.N - 3))}
     if "rad_kappa" in E.argnames:
         if "rad_kappa" not in P:
-            raise SystemExit("kl_run 需要 rad_kappa，但 schema 中没有")
+            raise SystemExit("kl_core 需要 rad_kappa，但 schema 中没有")
         t["rad_kappa"] = P["rad_kappa"]
     if "kappa_bl" in E.argnames:
         if "bl_loss_kappa" not in P:
-            raise SystemExit("kl_run 需要 kappa_bl，但 schema 中没有 bl_loss_kappa")
+            raise SystemExit("kl_core 需要 kappa_bl，但 schema 中没有 bl_loss_kappa")
         t["kappa_bl"] = P["bl_loss_kappa"]
     return t
 
@@ -98,10 +101,11 @@ def terminals(E, P):
 # ------------------------------------------------------------------ 方法 A：状态转移矩阵特征值
 def step_matrix(E, A, term):
     N = E.N
-    S = 2 * N + (1 if E.has_w else 0)
+    use_w = E.has_w and float(term.get("rad_kappa", 0.0)) > 0.0
+    S = 2 * N + (1 if use_w else 0)
     M = np.zeros((S, S))
     for j in range(S):
-        f = np.zeros(N); b = np.zeros(N); w = np.zeros(1)   # kl_run 就地修改状态，每列新建
+        f = np.zeros(N); b = np.zeros(N); w = np.zeros(1)
         if j < N:
             f[j] = 1.0
         elif j < 2 * N:
@@ -109,7 +113,7 @@ def step_matrix(E, A, term):
         else:
             w[0] = 1.0
         E.kl(1, A, np.zeros(1), term, f, b, w)
-        M[:, j] = np.concatenate([f, b] + ([w] if E.has_w else []))
+        M[:, j] = np.concatenate([f, b] + ([w] if use_w else []))
     return M
 
 
@@ -142,7 +146,8 @@ def method_b(E, A, term, n=8192, nfit=2000):
     ug = np.zeros(n); ug[0] = 1.0
     ul = E.kl(n, A, ug, term, np.zeros(N), np.zeros(N), np.zeros(1))[0]
     h = np.asarray(ul)[N:N + nfit]                     # 去掉 N 采样纯延迟
-    p = 2 * N + (1 if E.has_w else 0)
+    use_w = E.has_w and float(term.get("rad_kappa", 0.0)) > 0.0
+    p = 2 * N + (1 if use_w else 0)
     X = np.array([h[p - k - 1:len(h) - k - 1] for k in range(p)]).T
     a = np.linalg.lstsq(X, h[p:], rcond=None)[0]
     z = np.roots(np.concatenate([[1.0], -a]))

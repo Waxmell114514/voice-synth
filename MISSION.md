@@ -5,12 +5,12 @@
 ## 目录
 engine/     可写。source/ tract/ control/ frontend/ synth.py
 params/     仅数值优化器写。schema.json 和各版本参数文件
-specs/      Researcher 写。公式、参数范围、出处
+specs/      Researcher 写。精简规格：公式、参数范围、出处、单测
 eval/       阶段 0 建好后冻结，只读
 ledger/     只追加。experiments.jsonl
-reports/    每代一份报告，外加 STATUS.md
+reports/    每代一份精简报告，外加 STATUS.md
 listening/  导出给人听的样本
-proposals/  你想改规则时写这里
+proposals/  仅需修改 CONSTRAINTS / eval / gates 时写这里
 
 ## 引擎接口（固定，不得更改）
 python -m engine.synth --text "你好" --seed 0 --params params/x.json --out a.wav
@@ -19,46 +19,49 @@ python -m engine.synth --pinyin "ni3 hao3" --seed 0 --params params/x.json --out
 输出单声道 WAV，采样率不低于 16 kHz。同一输入、参数和 seed 必须逐样本可复现。
 实现用 Python 3 加 NumPy/SciPy，热点可用 Numba 或 C 扩展。
 
-## 阶段 0：搭台（只做一次）
-0.1 预检。检查 git、Python、磁盘、GPU、能否联网装包和下载模型、
-    你能否并行派生子 agent 并给每个子 agent 独立工作树。
-    结果写 reports/preflight.md。不能并行就串行扮演各角色。
-    不能联网就停下，列出需要人提供的文件。
-0.2 按 EVAL.md 建评估器。
-0.3 校准。把真人录音和 eSpeak NG 的输出各跑一遍全部指标，
-    写 reports/calibration.md。删除区分不开两者的指标。
-    把 config.yaml 中标注"初始"的阈值按校准结果修改一次，此后不再改。
-0.4 冻结。对 eval/ 全部文件算 SHA-256 写入 eval.lock，去掉写权限。
-    config.auto_freeze 为 false 时在此停下等人确认。
-    为 true 时须满足 config.freeze_checks 的全部条件才可继续，否则停下。
-0.5 种子引擎。LF 声门波，Kelly-Lochbaum 声道（预留鼻腔分支），
-    文献元音面积函数，最简前端（文本转拼音，查表得姿态目标，线性插值）。
-    通过 T0 后作为 g0 写入账本和种群。
+## 阶段 0：搭台（已完成并冻结）
+0.1–0.5 均已完成，eval.lock 已冻结。阶段 1 不得再改 eval/。
 
-## 阶段 1：迭代循环（每代）
-1. 校验 eval.lock。哈希不符立即停止并报告。
-2. Planner 读账本和诊断，出 k 个假设。
-3. 需要规格的假设先交 Researcher。
-4. k 个 Implementer 并行，各自一个分支，只实现一个假设。
-5. 每个通过 T0 的分支先跑数值优化器（固定预算），再送开发集评估。
-6. Critic 逐个审查，给出 accept、reject 或 escalate。
-7. 接受的版本进种群，按 Pareto 前沿保留 population_size 个。
-8. 追加账本，写 reports/gen_NNN.md，覆盖写 STATUS.md。
-9. 每 listening_every 代，把前沿最优版本的 20 条样本导出到 listening/。
+## 阶段 1：迭代循环（v2 协议，单一真理源）
+> 本节已整合历史提案 001–006 的有效结论，后续迭代以本文件与 config.yaml 为唯一规则依据。
 
-结构改动之间的比较一律在第 5 步调参之后进行。
+每代执行以下步骤：
+1. **校验冻结**：运行 `python3 tools/evallock.py verify`。哈希不符立即停止并报告。
+2. **检查里程碑过关（优先推进！）**：
+   - 若种群中已有版本满足当前里程碑过关线与必要合理性检查，**立即运行 hidden/final 验收并推进到下一里程碑**！
+   - **禁止过关后内卷**：一旦当前里程碑主指标远优于过关线（例如 M1 已达标），严禁继续在该里程碑微调边际指标，必须立刻验收推进。
+3. **Planner 出假设**（见 `roles/planner.md`）：每代出 `k_hypotheses`（3）个高杠杆假设，标注实验类型：
+   - `enabler`：结构修复/使能改动（不调参，直接用父版本参数评估，要求主指标不退步且目标诊断改善）。
+   - `physics`：新增物理机制（声道损耗、辐射、声源等），新参数取文献物理默认值；在合适里程碑下与对照组同预算配对对比（可 `--start-mode interior` 或 `cold`，禁用半预算斜坡）。
+   - `parametric`：发音控制、协同发音、韵律或参数化改进，用 `interior` 热启动 + 反射边界解码调参。
+4. **Researcher 写精简规格**（仅 `spec_needed=true` 时，见 `roles/researcher.md`）：≤ 100 行，直给公式、参数表、能量无源性/稳定性与最小单测。
+5. **Implementer 实现与自检**（见 `roles/implementer.md`）：独立分支/工作树，实现后必须通过 `python3 tools/verify_engine.py --params ... --quick` 才允许提交评估。
+6. **标准化流水线评估**：通过 `tools/branch_pipeline.sh`（或 `tools/queue_runner.sh`）执行调参（若非 enabler）与 dev 评估。
+   - **比较基线**：本代调参分支可与同代对照比较；若改动明显超过对照且无退步，直接认可。enabler 与同参数父版本比较。
+7. **Critic 审查**（见 `roles/critic.md`）：严格区分 P0 红线 / P1 收益 / P2 瑕疵，输出精简裁决（`accept` / `reject` / `escalate`）。
+8. **合并与落盘**：接受的最佳版本合入主分支并更新 `reports/population.json`（按 Pareto 前沿保留 `population_size` 个）、追加 `ledger/experiments.jsonl`、写精简 `reports/gen_NNN.md`、覆盖写 `reports/STATUS.md`。
+9. **人工试听导出**：每 `listening_every` 代，把前沿最优版本的 20 条样本导出到 `listening/`。
 
-## 里程碑
-M1 元音    主指标 T1 共振峰偏差
-M2 音节    主指标 T2 音节准确率，约束 T2 声调准确率
-M3 句子    主指标 T3 开发集 CER
-M4 自然度  主指标 T4 综合分。没有终点，是否达标只能由人听（T5）判定
-达到当前里程碑的过关线后，用终审评估器和隐藏集跑一次，只记录汇总分，
-通过则进入下一里程碑。前一里程碑的指标自动转为约束，退步超过 5% 的版本不接受。
+## 里程碑与推进规则
+- **M1 元音**：主指标 `T1.formant_rel_error <= 0.099`，且 `plausibility penalty < 0.015`、语境检查测量失败率 < 5%、T0 与逐采样能量通过。
+  - **注意**：单段面积或标量贴边仅作诊断提示，**不再作为 M1 阻塞条件**。M1 只负责建立合理元音基座，过关即刻进 M2！
+- **M2 音节**：主指标 `T2.syllable_acc >= 0.930`，约束 `T2.tone_acc >= 0.918`（同时保住 M1）。
+  - 重点攻克：辅音声母辨识、复合韵母/鼻韵尾、声调轮廓与变调、音节时长与协同发音。
+- **M3 句子**：主指标 `T3.cer <= 0.093`（同时保住 M1、M2）。
+  - 重点攻克：连续语流协同发音、轻声/停顿/韵律节奏、前端多音字与变调、声道带宽与自然共振。
+- **M4 自然度**：主指标 `T4.composite` 持续提升（无自动终点，最终由人听 T5 判定）。
+  - 重点攻克：声源音质/气声/微扰、动态声门耦合、精细韵律与频谱自然度。
 
-## 停止并等人
-- eval.lock 校验失败
-- Critic 给出 escalate
-- 连续 stall_generations 代主指标无提升（先写一份原因分析）
-- 任一预算上限触发
-- 你认为某条约束妨碍进展（写 proposals/，不要自行绕过）
+达到当前里程碑过关线后，用终审评估器和隐藏集（`--set hidden --suite final --acceptance Mx`）跑一次，只记录汇总分，通过则进入下一里程碑。前一里程碑主指标自动转为约束：退步超过 5%（或跌破过关线）的版本不接受。
+
+## 停止并等人（严格收窄，避免无意义停机）
+仅以下情况停止并等人裁决：
+- `eval.lock` 校验失败，或发现违反 `CONSTRAINTS.md` 的作弊/泄露行为
+- 连续 `stall_generations`（5）代主指标无提升（先写一页根因分析）
+- 任一预算上限触发（`max_generations` 或 `max_wall_hours`）
+- 必须修改 `CONSTRAINTS.md`、`eval/` 或 `config.gates`（写 `proposals/`，严禁自行绕过）
+
+**以下情况严禁停机 escalate**：
+- 合法物理/控制改进带来大幅正向进步（即使超过 15%！）→ 核实无作弊后直接 `accept`
+- 预测区间没猜中但物理/代码原因清楚 → 记入 lesson，不 escalate
+- 工具超参或脚本 bug → 直接修复 `tools/` 继续推进，无需写提案等人

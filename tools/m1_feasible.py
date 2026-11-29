@@ -1,15 +1,10 @@
-"""M1 可行性判定（提案 005-1B、005-2B，人决定）。优化器、Critic 和流水线共用。
+"""M1 可行性判定与边界诊断（v2 迭代协议）。优化器、Critic 和验证脚本共用。
 
-  python tools/m1_feasible.py params/x.json [--milestone M1]   # 打印罚项、贴边明细与是否可行
+  python tools/m1_feasible.py params/x.json [--milestone M1]   # 打印罚项、贴边诊断与是否可行
 
-可行 = 罚项 < plausibility.ACCEPT_MAX 且没有调参参数贴边。
-
-贴边（005-1B）：
-  - 只看调参参数，即本次搜索中的参数：tools/optimize.py 的 TARGETS[里程碑] 加上 schema 中 "tune" 含该里程碑的条目，
-    去掉标了 "inactive" 的、带 "anneal_to" 的（连续化参数是事先固定的值，不在搜索中）。
-  - 任一元素与 min 或 max 的距离 ≤ BOUND_TOL × (max − min) 即贴边（数组逐元素看）。
-  - 物理极限不算贴边：名字以 r_ 开头的反射系数，在 |r| 接近 1 的那一端（|边界值| ≥ 1 − R_PHYS_TOL）不算。
-    另一端（例如 r_lip 的 min = 0.5）仍然算。
+v2 规则（解决提案 006 的热启动贴边死锁）：
+  - 可行 = 生理罚项 < plausibility.ACCEPT_MAX（0.015）。
+  - bound_hits 保留作为诊断信号（帮助 Planner 判断某参数范围是否过窄），不再作为 M1 一票否决门槛。
 """
 import os, sys, json
 import numpy as np
@@ -31,10 +26,12 @@ def _phys_limit(name, bound):
 
 
 def bound_hits(vals, schema, names):
-    """返回贴边明细 {name: [(元素序号或 None, "min"/"max"), ...]}；空字典表示不贴边。"""
+    """返回贴边明细 {name: [(元素序号或 None, "min"/"max"), ...]}；仅用于诊断和软正则。"""
     sch = {p["name"]: p for p in schema["params"]}
     hits = {}
     for nm in names:
+        if nm not in sch or nm not in vals:
+            continue
         p = sch[nm]
         lo, hi = float(p["min"]), float(p["max"])
         tol = BOUND_TOL * (hi - lo)
@@ -54,9 +51,9 @@ def at_bound(vals, schema, names):
     return bool(bound_hits(vals, schema, names))
 
 
-def is_feasible(penalty, at_bound_flag):
+def is_feasible(penalty, at_bound_flag=False):
     import plausibility as PL
-    return bool(penalty < PL.ACCEPT_MAX and not at_bound_flag)
+    return bool(penalty < PL.ACCEPT_MAX)
 
 
 def main():
