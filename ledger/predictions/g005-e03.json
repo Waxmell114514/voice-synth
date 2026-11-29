@@ -1,0 +1,15 @@
+{
+ "id": "g005-e03",
+ "parent": "g004-e02",
+ "milestone": "M2",
+ "type": "physics",
+ "hypothesis": "边音侧腔：在齿龈收紧处给 KL 声道加一个闭端旁支（舌面上方的口袋），只在 /l/ 期间以面积 A_lat 与主管耦合，产生约 2–3 kHz 的反共振。e01 把 approx_area_l 调到 0.17 cm² 后 l 仍有 47 次被吞，单靠面积做不出边音",
+ "freeze": "syl_dur_ms,f0_base_hz,f0_range_st,declination_st_per_s",
+ "prediction": {
+  "primary_metric": "T2.syllable_acc",
+  "expected_delta": "相对对照 e00：+0.005–+0.02",
+  "target_diagnostic": "l 的 ∅+<del> 从 73/124 降到 ≤ 50/124；la1 的 /l/ 段在 2–3 kHz 出现 ≥ 10 dB 的谷"
+ },
+ "written_at": "2026-11-29T23:59Z",
+ "author": "orchestrator (Planner)"
+}

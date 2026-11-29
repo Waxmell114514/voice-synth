@@ -1,0 +1,15 @@
+{
+ "id": "g005-e02",
+ "parent": "g004-e02",
+ "milestone": "M2",
+ "type": "parametric",
+ "hypothesis": "双速率发音动作（Story 2005 的元音基底 + 辅音叠加两层）：关键帧分别记录元音基底面积与辅音收紧因子，基底用现有 artic_tau_ms 平滑，收紧因子用新的快速时间常数 artic_tau_cons_ms 平滑。现在单一 τ = 10 ms 同时抹平元音过渡和辅音闭合/除阻，塞音除阻、边音释放都被拖慢",
+ "freeze": "syl_dur_ms,f0_base_hz,f0_range_st,declination_st_per_s",
+ "prediction": {
+  "primary_metric": "T2.syllable_acc",
+  "expected_delta": "相对对照 e00：+0.01–+0.04",
+  "target_diagnostic": "b/d/g/j/z/zh 的 ∅+<del>（209）比对照再降 ≥ 15%；l 的 ∅+<del>（73）下降；artic_tau_cons_ms 调到 2–8 ms"
+ },
+ "written_at": "2026-11-29T23:59Z",
+ "author": "orchestrator (Planner)"
+}

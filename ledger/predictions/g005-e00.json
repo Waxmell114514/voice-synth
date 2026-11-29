@@ -1,0 +1,15 @@
+{
+ "id": "g005-e00",
+ "parent": "g004-e02",
+ "milestone": "M2",
+ "type": "parametric",
+ "hypothesis": "M2 同代对照：父版本 g004-e02（v2 引擎 + e02 收尾修复，参数 params/g002-e06.json），不改代码，调现有 M2 参数。所有调参分支（含对照）开 M1 守护，并冻结韵律参数 syl_dur_ms,f0_base_hz,f0_range_st,declination_st_per_s，预算 3 种子 × 100",
+ "freeze": "syl_dur_ms,f0_base_hz,f0_range_st,declination_st_per_s",
+ "prediction": {
+  "primary_metric": "T2.syllable_acc",
+  "expected_delta": "0.235 → 0.25–0.30",
+  "target_diagnostic": "T1 ≤ 0.0633、语境失败率 < 5%（守护生效）；不送气塞音 ∅+<del>（209）与 l（73）各降 10–30%"
+ },
+ "written_at": "2026-11-29T23:59Z",
+ "author": "orchestrator (Planner)"
+}
