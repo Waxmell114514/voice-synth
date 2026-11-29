@@ -48,7 +48,8 @@ else
   START_MODE="interior"
   [ "$MODE" = "physics" ] && START_MODE="${START_MODE_OVERRIDE:-interior}"
   echo "[$ID] 调参（milestone=$MS, mode=$MODE, start=$START_MODE）"
-  python3 "$MAIN/tools/optimize.py" \
+  # 用工作树自己的 optimize.py：它按自身位置定 REPO，进程内渲染与 EngineRunner 才会用分支引擎（此前误用主仓库引擎）
+  python3 "$WT/tools/optimize.py" \
     --parent "$PARENT_PRM" --out "params/$ID.json" --milestone "$MS" \
     --start-mode "$START_MODE" --seeds "${SEEDS:-1,2,3}" --budget "${BUDGET:-300}" \
     > "$OUT/$ID.opt.json" 2> "$OUT/$ID.opt.log"
