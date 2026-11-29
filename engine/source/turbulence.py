@@ -15,8 +15,9 @@
    本版不做源谱着色（规格 2.4 的 f_c 低通留待后续），只改电平。
 CGS 单位：cm、g、s；压力 dyn/cm²（1 Pa = 10 dyn/cm²）。
 """
+from functools import lru_cache
 import numpy as np
-from scipy.signal import lfilter
+from scipy.signal import butter, lfilter, sosfilt
 
 RHO = 1.14e-3      # g/cm³，37 °C 空气（规格第 1 节，S6）
 NU = 0.167         # cm²/s，运动黏度（规格第 1 节，S6）
@@ -42,16 +43,21 @@ def dc_flow(A, Avp, ag, p_sub_pa, closure_area):
 
 def stevens_amp(u, a, re_crit, p_sub_pa):
     """源压力 / (ρc)：G = 1 时的幅度（单位同 KL 行波量，cm/s）。u、a 同形数组。
-    质点速度不超过伯努利上限 √(2 P_sub / ρ)：流量超过 a·v_max 时（发声开相、过渡段
-    面积插值与 LF 流量不同步），取有效面积 u / v_max。"""
+    质点速度不超过伯努利上限 √(2 P_sub / ρ)：流量超过 a·v_max 时取有效面积 u / v_max。"""
     out = np.zeros(np.shape(u))
     ok = (a > 0) & (u > 0)
+    if not np.any(ok):
+        return out
     vmax = np.sqrt(2.0 * p_sub_pa * 10.0 / RHO)
     uu = u[ok]
     aa = np.maximum(a[ok], uu / vmax)
     v = uu / aa
     re = 2.0 * uu / (NU * np.sqrt(np.pi * aa))
-    g = np.maximum(0.0, 1.0 - (re_crit / re) ** 2)
+    above = re > re_crit
+    g = np.zeros_like(re)
+    if np.any(above):
+        r = re_crit / re[above]
+        g[above] = 1.0 - r * r
     ps = RHO * v ** 3 * np.sqrt(aa) / C_CGS * g
     out[ok] = ps / (RHO * C_CGS)
     return out
@@ -74,3 +80,23 @@ def lowpass_flow(u, fs):
     """质点速度只取低频部分：流量经一阶 500 Hz 低通（S1）。"""
     al = np.exp(-2.0 * np.pi * V_LP_HZ / fs)
     return lfilter([1.0 - al], [1.0, -al], u)
+
+
+@lru_cache(maxsize=256)
+def _color_sos(fs_key, fc_key, hp_key):
+    nyq = 0.5 * fs_key
+    if hp_key > 20.0:
+        return butter(2, [hp_key / nyq, fc_key / nyq], btype="bandpass", output="sos")
+    return butter(2, fc_key / nyq, btype="lowpass", output="sos")
+
+
+def color_noise(x, fs, fc_hz, hp_hz=300.0):
+    """湍流噪声源谱着色（Stevens 1998 / Shadle 1990，specs/g001-e07.md §2.4）。
+    把全频段白噪声整形为物理喷流湍流谱（二阶低通截止 fc_hz，可选高通去次声），并保持单位均方根增益归一化。"""
+    nyq = 0.5 * fs
+    fc = float(np.clip(fc_hz, 400.0, 0.45 * fs))
+    hp = float(np.clip(hp_hz, 0.0, 0.5 * fc))
+    sos = _color_sos(round(float(fs), 1), round(fc, 1), round(hp, 1))
+    y = sosfilt(sos, x)
+    bw_frac = max((fc - hp) / nyq, 1e-4)
+    return y / np.sqrt(bw_frac)

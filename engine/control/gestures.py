@@ -15,13 +15,14 @@ import numpy as np
 from .pinyin import parse
 
 # 韵母 → 元音目标序列；"N" = 舌尖鼻韵尾，"NG" = 舌根鼻韵尾
+# 注：普通话 ong 音值为 [ʊŋ]，以 o 作为起音避免 /u/ 极小唇口闷塞口腔
 FINALS = {
     "a": ["a"], "o": ["o"], "e": ["e"], "i": ["i"], "u": ["u"], "v": ["v"],
     "ii": ["ii"], "iii": ["iii"], "er": ["er"], "ê": ["E"],
     "ai": ["a", "i"], "ei": ["E", "i"], "ao": ["a", "u"], "ou": ["o", "u"],
-    "an": ["a", "N"], "en": ["schwa", "N"], "ang": ["a", "NG"], "eng": ["schwa", "NG"], "ong": ["u", "NG"],
+    "an": ["a", "N"], "en": ["schwa", "N"], "ang": ["a", "NG"], "eng": ["schwa", "NG"], "ong": ["o", "NG"],
     "ia": ["i", "a"], "ie": ["i", "E"], "iao": ["i", "a", "u"], "iou": ["i", "o", "u"], "io": ["i", "o"],
-    "ian": ["i", "E", "N"], "in": ["i", "N"], "iang": ["i", "a", "NG"], "ing": ["i", "NG"], "iong": ["i", "u", "NG"],
+    "ian": ["i", "E", "N"], "in": ["i", "N"], "iang": ["i", "a", "NG"], "ing": ["i", "NG"], "iong": ["i", "o", "NG"],
     "ua": ["u", "a"], "uo": ["u", "o"], "uai": ["u", "a", "i"], "uei": ["u", "E", "i"],
     "uan": ["u", "a", "N"], "uen": ["u", "schwa", "N"], "uang": ["u", "a", "NG"], "ueng": ["u", "schwa", "NG"],
     "ve": ["v", "E"], "van": ["v", "E", "N"], "vn": ["v", "N"],
@@ -39,21 +40,16 @@ INIT = {
 }
 PLACES = ["lab", "labdent", "dent", "alv", "ret", "pal", "vel"]
 FRIC_PLACES = ["labdent", "dent", "ret", "pal", "vel"]
-CHAO = {1: [5, 5], 2: [3, 5], 3: [2, 1, 4], 4: [5, 1]}
-NEUTRAL_AFTER = {1: 2, 2: 3, 3: 4, 4: 1, 5: 2}
+# 普通话连续语流声调目标（Xu 1997）：二声先微抑再上扬，三声低谷平台，四声高起急降
+CHAO = {1: [4.8, 4.8], 2: [2.8, 2.5, 4.8], 3: [2.3, 1.0, 1.0, 3.6], 4: [5.0, 4.2, 1.2]}
+NEUTRAL_AFTER = {1: 2.0, 2: 3.0, 3: 4.0, 4: 1.5, 5: 2.0}
 
 
 N_STORY = 44   # Story 2005 / Story 等 2018 模型的段数；r_c 以该段长为单位（按归一化位置换算到引擎段数）
 
 
 def constrict(base, place_frac, rc, area, sc=1.0, mc=1.0, mode="min"):
-    """辅音收紧：Story 2005 Tier II 乘法叠加（JASA 117:3231 Eq.1、5–9；specs/g002-e01.md §1.2、§6）。
-        A(i) = V(i)·C(i)，C(i) = max(0, 1 − m_c·d_c·exp(−ln16·((i − l_c)/r)²))，d_c = 1 − a_c/V(l_c)，
-        r = r_b = r_c/(1+s_c)（i < l_c，声门侧）或 r_f = s_c·r_c/(1+s_c)（i ≥ l_c，唇侧）。
-    收紧两侧保留元音面积的比例形状 V(i)/V(l_c)（g002-e06），取代旧的加法混合 V·(1−m) + a·m。
-    l_c 取距唇 place_frac 处最近的段（与噪声注入段 place_index 同一取整），m_c ≥ 1 时 l_c 处恰好为 a_c；
-    m_c > 1 时 C 被截断为 0 的那几段取 a_c（Story 的闭塞“摊开”，但最窄面积仍是给定的 area，
-    与 g001-e07 起“收紧达到给定面积”的性质一致）。mode="min"：不扩张元音（与旧版相同）。"""
+    """辅音收紧：Story 2005 Tier II 乘法叠加（JASA 117:3231 Eq.1、5–9；specs/g002-e01.md §1.2、§6）。"""
     base = np.asarray(base, float)
     N = len(base)
     l = int(round((N - 1) * (1.0 - place_frac)))
@@ -76,9 +72,7 @@ def _cshape(P, place):
 
 
 def noise_G(P, place):
-    """口腔湍流源类型系数（Birkholz 2014 表 1 的分类，规格 2.3）：
-    双唇 → 双唇源；唇齿 → 唇齿源；舌尖（dent、alv）→ 障碍源；舌叶 / 舌面前（ret、pal）→
-    舌叶障碍源（Elie & Laprie 2016 ʃ > s）；舌根 → 壁源。"""
+    """口腔湍流源类型系数（Birkholz 2014 表 1 的分类，规格 2.3）。"""
     key = {"lab": "lab", "labdent": "labdent", "vel": "wall", "ret": "postalv", "pal": "postalv"}.get(place, "obst")
     return 10.0 ** P[f"noise_g_{key}_log10"]
 
@@ -104,10 +98,10 @@ class Timeline:
         self.P = P
         self.fs = frame_s
         self.keys = []   # (t, A, Avp, nidx, ngain, voice, ag)
-        self.f0k = []    # (t, chao_level)
+        self.f0k = []    # (t, chao_level, phrase_t)
 
     def key(self, t, A, Avp=0.0, nidx=-1, ngain=0.0, voice=1.0, ag=None):
-        if ag is None:   # 默认：发声 → 发声声门面积；不发声 → 声门关闭 / 无呼气（静音）
+        if ag is None:
             ag = self.P["ag_voiced_cm2"] if voice > 0 else 0.0
         self.keys.append((t, np.asarray(A, float), float(Avp), int(nidx), float(ngain), float(voice), float(ag)))
 
@@ -116,8 +110,7 @@ class Timeline:
         nf = max(2, int(np.ceil(total / self.fs)) + 1)
         t = np.arange(nf) * self.fs
         K = sorted(self.keys, key=lambda x: x[0])
-        # 静音（无发声、无气流）关键帧与紧随其后、同一时刻的声母关键帧：发音器官在静音中预先就位
-        # （静音帧取声母的面积函数与软腭口），否则平滑后的就位过程与声门外展重叠，产生无声母的气流噪声。
+        # 静音关键帧与紧随其后、同一时刻的声母关键帧：发音器官在静音中预先就位
         for i in range(len(K) - 1, 0, -1):
             p, q = K[i - 1], K[i]
             if q[0] - p[0] < 1e-9 and p[5] == 0.0 and p[6] == 0.0:
@@ -139,19 +132,25 @@ class Timeline:
         nxt = np.clip(idx + 1, 0, len(K) - 1)
         nidx = np.where(nidx < 0, np.array([K[i][3] for i in nxt]), nidx)
         ngain = np.where(nidx < 0, 0.0, ngain)
-        # F0
+        # F0：按句段内相对时间计算下倾并设上限，避免长句后半段掉出声调区间
         if self.f0k:
-            ft = np.array([x[0] for x in self.f0k]); fl = np.array([x[1] for x in self.f0k])
+            ft = np.array([x[0] for x in self.f0k])
+            fl = np.array([x[1] for x in self.f0k])
+            pt = np.array([x[2] for x in self.f0k])
             lev = np.interp(t, ft, fl)
+            phrase_t = np.interp(t, ft, pt)
         else:
             lev = np.full(nf, 3.0)
-        st = (lev - 3.0) / 4.0 * P["f0_range_st"] + P["declination_st_per_s"] * t
+            phrase_t = np.zeros(nf)
+        decl = np.maximum(P["declination_st_per_s"] * phrase_t, -3.0)
+        st = (lev - 3.0) / 4.0 * P["f0_range_st"] + decl
         f0 = P["f0_base_hz"] * 2.0 ** (st / 12.0)
-        # 发音器官惯性（g001-e07c）：面积函数、软腭口与声门面积经两级一阶低通（各 artic_tau_ms/2，临界阻尼二阶，速度连续）。
-        # 同一时刻的两个关键帧（上一音节末目标与下一声母起始）否则会让这些量在一个控制块内跳变：
-        # 唇端输出 u = A_lip(1+r)f 随之阶跃（辐射差分后为爆音），准静态气流 U_DC 也随之阶跃。
+        # 发音器官惯性：临界阻尼二阶平滑（两级一阶低通，各 τ/2）
+        # 对 ngain / voice 同步施加温和一阶对齐（τ/2），避免面积滞后把不送气塞音除阻爆破完全抹掉
         al = float(np.exp(-self.fs / (0.5 * P["artic_tau_ms"] * 1e-3)))
         A = _lp1(_lp1(A, al), al); Avp = _lp1(_lp1(Avp, al), al); ag = _lp1(_lp1(ag, al), al)
+        ngain = _lp1(ngain, al)
+        voice = np.clip(_lp1(voice, al), 0.0, 1.0)
         A = np.maximum(A, P["min_area"])
         return A, Avp, nidx, ngain, voice, ag, f0
 
@@ -178,8 +177,7 @@ def plan(tokens, P, frame_s):
     tl.key(0.0, neutral, voice=0.0)
     tl.key(t, neutral, voice=0.0)
     prev_tone = 5
-    phrase_syls = [s for s in syls if isinstance(s, list)]
-    last_idx = {}
+    phrase_t0 = t
     # 每个停顿段最后一个音节做延长
     seg_last = set()
     for i, s in enumerate(syls):
@@ -188,29 +186,46 @@ def plan(tokens, P, frame_s):
     for i, s in enumerate(syls):
         if s == "<sp>" or s == "<sil>":
             d = (P["pause_short_ms"] if s == "<sp>" else P["pause_long_ms"]) * ms
-            tl.key(t + 0.02, neutral, voice=0.0)
+            tl.key(t + 0.015, neutral, voice=0.0)
             t += d
             tl.key(t, neutral, voice=0.0)
             prev_tone = 5
+            phrase_t0 = t
             continue
         ini, fin, tone = s
         D = P["syl_dur_ms"] * ms * (P["final_lengthening"] if i in seg_last else 1.0)
         if tone == 5:
             D *= P["neutral_dur_ratio"]
-        t = _syllable(tl, P, V, t, D, ini, fin, tone, prev_tone, i in seg_last)
+        t = _syllable(tl, P, V, t, D, ini, fin, tone, prev_tone, i in seg_last, phrase_t0)
         prev_tone = tone
+    tl.key(t + 0.015, neutral, voice=0.0)
     t += P["tail_sil_ms"] * ms
     tl.key(t, neutral, voice=0.0)
     return tl, t
 
 
-def _syllable(tl, P, V, t0, D, ini, fin, tone, prev_tone, is_last):
+def _vowel_centers(vtg):
+    """按普通话复合韵母结构分配元音目标达到时刻（占 vdur 的归一化位置）：
+    介音（i/u/v 领头）短、主要元音长、韵尾滑音适中，避免均分导致 ie/ian 被听成 i。"""
+    n = len(vtg)
+    if n == 1:
+        return [0.50]
+    if n == 2:
+        if vtg[0] in ("i", "u", "v") and vtg[1] in ("a", "o", "e", "E"):
+            return [0.22, 0.72]
+        return [0.35, 0.80]
+    # 三合元音（iao, iou, uai, uei）：介音 18%、主元音 52%、韵尾 84%
+    return [0.18, 0.52, 0.84]
+
+
+def _syllable(tl, P, V, t0, D, ini, fin, tone, prev_tone, is_last, phrase_t0):
     ms = 1e-3
     tg = FINALS[fin]
     vtg = [x for x in tg if x not in ("N", "NG")]
     coda = tg[-1] if tg[-1] in ("N", "NG") else None
     first = V[vtg[0]]
     t = t0
+    voiced_init = False
     # ---------------- 声母
     if ini:
         place, manner = INIT[ini]
@@ -227,10 +242,14 @@ def _syllable(tl, P, V, t0, D, ini, fin, tone, prev_tone, is_last):
             t += dc
             tl.key(t, clo, voice=0.0, ag=ag)
             if manner.startswith("stop"):
-                # 除阻：爆破噪声 + （送气）
+                # 除阻：在平滑窗口内保持短暂收紧再张开，保证爆破瞬间气流与湍流增益对齐
                 vot = P["vot_asp_ms" if asp_ else "vot_unasp_ms"] * ms
                 rel = constrict(first, pf, rc, P["release_area"], sc, mc)
-                tl.key(t + 0.001, rel, nidx=ci, ngain=G * 10.0 ** P["noise_g_burst_log10"], voice=0.0, ag=ag)
+                burst_g = G * 10.0 ** P["noise_g_burst_log10"]
+                hold_rel = min(0.010, 0.7 * vot)
+                tl.key(t + 0.001, rel, nidx=ci, ngain=burst_g, voice=0.0, ag=ag)
+                if hold_rel > 0.002:
+                    tl.key(t + hold_rel, rel, nidx=ci, ngain=burst_g * 0.7, voice=0.0, ag=ag)
                 t += vot
                 tl.key(t, first, voice=0.0, ag=ag)
             else:
@@ -239,7 +258,7 @@ def _syllable(tl, P, V, t0, D, ini, fin, tone, prev_tone, is_last):
                 tl.key(t + 0.001, fr, nidx=ci, ngain=G, voice=0.0, ag=ag)
                 t += dfr
                 tl.key(t, fr, nidx=ci, ngain=G, voice=0.0, ag=ag)
-                t += 0.01
+                t += 0.008
                 tl.key(t, first, voice=0.0, ag=ag)
         elif manner in ("fric", "fric_h"):
             fr = constrict(first, pf, rc, P["fric_area"] if manner == "fric" else P["fric_area_h"], sc, mc)
@@ -249,48 +268,61 @@ def _syllable(tl, P, V, t0, D, ini, fin, tone, prev_tone, is_last):
             tl.key(t, fr, nidx=ci, ngain=G, voice=0.0, ag=ag)
             t += dfr
             tl.key(t, fr, nidx=ci, ngain=G, voice=0.0, ag=ag)
-            t += 0.01
+            t += 0.008
             tl.key(t, first, voice=0.0, ag=ag)
         elif manner == "nasal":
+            voiced_init = True
             clo = constrict(first, pf, rc, P["closure_area"], sc, mc)
             dn = P["dur_nasal_init_ms"] * ms
             tl.key(t, clo, Avp=P["velum_open_area"], voice=1.0)
             t += dn
             tl.key(t, clo, Avp=P["velum_open_area"], voice=1.0)
         else:  # lateral / approx
+            voiced_init = True
             ap = constrict(first, pf, rc, P["approx_area_l" if manner == "lateral" else "approx_area_r"], sc, mc)
             da = P["dur_approx_ms"] * ms
             tl.key(t, ap, voice=1.0)
             t += da
             tl.key(t, ap, voice=1.0)
-    # ---------------- 韵母
-    rest = t0 + D - t
-    rest = max(rest, 0.06)
+    # ---------------- 韵母（保证长擦音/塞擦音后仍有充足元音与韵尾时长）
+    min_rhyme = 0.090 + 0.022 * (len(vtg) - 1) + (0.040 if coda else 0.0)
+    if tone == 5:
+        min_rhyme *= P["neutral_dur_ratio"]
+    rest = max(t0 + D - t, min_rhyme)
     vdur = rest * (1.0 - (P["coda_frac"] if coda else 0.0))
-    n = len(vtg)
-    for k, v in enumerate(vtg):
-        # 每个目标在其时间段中点达到，首尾目标保持
-        tk = t + vdur * (k + 0.5) / n
+    centers = _vowel_centers(vtg)
+    onset_ramp = min(0.012, vdur * 0.15)
+    anticip = float(np.clip(P.get("velum_anticip_frac", 0.35), 0.0, 0.8)) if coda else 0.0
+    avp_open = P["velum_open_area"]
+    for k, (v, pos) in enumerate(zip(vtg, centers)):
+        tk = t + vdur * pos
         if k == 0:
-            tl.key(t + min(0.03, vdur * 0.25), V[v], voice=1.0)
-        tl.key(tk, V[v], voice=1.0)
+            tl.key(t + onset_ramp, V[v], voice=1.0)
+        # 含鼻韵尾时在元音后段预期性微开软腭，避免鼻尾听成纯口元音
+        avp_k = avp_open * 0.35 * max(0.0, (pos - (1.0 - anticip)) / max(anticip, 1e-3)) if anticip > 0 else 0.0
+        tl.key(tk, V[v], Avp=avp_k, voice=1.0)
     tend = t + vdur
-    tl.key(tend, V[vtg[-1]], voice=1.0)
+    tl.key(tend, V[vtg[-1]], Avp=(avp_open * 0.45 if coda else 0.0), voice=1.0)
     if coda:
+        coda_dur = max(rest - vdur, 0.025)
         place = "alv" if coda == "N" else "vel"
         clo = constrict(V[vtg[-1]], P[f"place_{place}"], P[f"cons_rc_{place}"], P["closure_area"],
                         P[f"cons_sc_{place}"], P[f"cons_mc_{place}"])
-        tl.key(tend + 0.02, clo, Avp=P["velum_open_area"], voice=1.0)
-        tend = t + rest
-        tl.key(tend, clo, Avp=P["velum_open_area"], voice=1.0)
-    # 音节结束：发声渐弱（下一个音节的首帧会覆盖）
-    # ---------------- 声调
-    lev = list(CHAO.get(tone, [NEUTRAL_AFTER.get(prev_tone, 2)] * 2))
+        # 严格单调时间戳（修复此前 tend + 0.02 > t + rest 导致的鼻尾乱序截断 bug）
+        trans = min(0.018, 0.35 * coda_dur)
+        tl.key(tend + trans, clo, Avp=avp_open, voice=1.0)
+        tend = tend + coda_dur
+        tl.key(tend, clo, Avp=avp_open, voice=1.0)
+    # ---------------- 声调（浊声母自音节起声平滑接入当前声调）
+    lev = list(CHAO.get(tone, [NEUTRAL_AFTER.get(prev_tone, 2.0)] * 2))
     if tone == 3 and not is_last:
-        lev = [2, 1]  # 半上
+        lev = [2.3, 1.1, 1.0]   # 半上
     if tone == 5:
-        lev = [NEUTRAL_AFTER.get(prev_tone, 2), NEUTRAL_AFTER.get(prev_tone, 2) - 0.5]
-    vs = t
+        base_n = NEUTRAL_AFTER.get(prev_tone, 2.0)
+        lev = [base_n, max(1.0, base_n - 0.5)]
+    vs = t0 if voiced_init else t
+    span = max(tend - vs, 0.02)
     for j, L in enumerate(lev):
-        tl.f0k.append((vs + (tend - vs) * (j / max(len(lev) - 1, 1)) * 0.9 + 0.05 * (tend - vs), float(L)))
-    return t0 + D if t0 + D > tend else tend
+        tf = vs + span * (0.05 + 0.90 * (j / max(len(lev) - 1, 1)))
+        tl.f0k.append((tf, float(L), max(0.0, tf - phrase_t0)))
+    return max(t0 + D, tend)

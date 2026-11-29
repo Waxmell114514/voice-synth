@@ -9,6 +9,7 @@ Rd → (Ra, Rk, Rg)：Ra = (−1 + 4.8 Rd)/100，Rk = (22.4 + 11.8 Rd)/100，
   Rg = Rk / (4 (0.11 Rd / (0.5 + 1.2 Rk) − Ra))；ta = Ra T0，tp = T0/(2 Rg)，te = tp (1 + Rk)。
 返回的是气流导数；synth 积分为体积速度后注入声道。
 """
+from functools import lru_cache
 import numpy as np
 
 
@@ -57,9 +58,9 @@ def _net_flow(alpha, wg, te, ta, eps, tc):
     return i_open + i_ret, e0
 
 
-def lf_shape(rd):
-    """归一化周期（T0 = 1, Ee = 1）的 (tp, te, ta, α, ε, E0)。"""
-    tp, te, ta = rd_to_timing(rd)
+@lru_cache(maxsize=2048)
+def _lf_shape_cached(rd_key):
+    tp, te, ta = rd_to_timing(rd_key)
     wg = np.pi / tp
     eps = _eps(ta, 1.0 - te)
     lo, hi = -50.0, 200.0
@@ -79,6 +80,11 @@ def lf_shape(rd):
         alpha = 0.5 * (lo + hi)
     _, e0 = _net_flow(alpha, wg, te, ta, eps, 1.0)
     return tp, te, ta, alpha, eps, e0
+
+
+def lf_shape(rd):
+    """归一化周期（T0 = 1, Ee = 1）的 (tp, te, ta, α, ε, E0)。纯函数缓存，零状态副作用。"""
+    return _lf_shape_cached(round(float(rd), 6))
 
 
 def lf_period(n, rd):
@@ -114,7 +120,6 @@ def glottal_source(f0, rd, amp, fs, rng, jitter=0.0, shimmer=0.0, asp_gain=0.0):
             break
         a = amp[t] * (1.0 + shimmer * rng.standard_normal() if shimmer > 0 else 1.0)
         p, te = lf_period(L, float(np.clip(rd[t], 0.3, 2.7)))
-        # 声门开相内送气噪声
         if asp_gain > 0:
             w = np.zeros(L)
             ne = int(te * L)
@@ -123,3 +128,43 @@ def glottal_source(f0, rd, amp, fs, rng, jitter=0.0, shimmer=0.0, asp_gain=0.0):
         du[t:t + L] = a * p
         t += L
     return du, asp
+
+
+def glottal_flow(f0, rd, amp, fs, rng, peak_flow_cm3s, jitter=0.0, shimmer=0.0):
+    """逐周期精确积分生成无直流漂移的声门交流体积速度 ug (cm³/s, ≥ 0)。
+
+    对每个离散周期先去除极小的离散化均值残差，再周期内积分并把峰值定标到 peak_flow_cm3s：
+    - 保留全部谐波 k ≥ 1 的精确 LF 频谱；
+    - 彻底消除变基频下全局 cumsum(du * f0) 导致的直流漂移与负气流；
+    - 周期边界平滑回零，静音段严格为 0。
+    """
+    n = len(f0)
+    ug = np.zeros(n)
+    t = 0
+    while t < n:
+        if f0[t] <= 0 or amp[t] <= 0:
+            t += 1
+            continue
+        T = fs / f0[t]
+        if jitter > 0:
+            T *= 1.0 + jitter * rng.standard_normal()
+        L_full = max(8, int(round(T)))
+        L = min(L_full, n - t)
+        if L <= 0:
+            break
+        a = amp[t] * (1.0 + shimmer * rng.standard_normal() if shimmer > 0 else 1.0)
+        if a < 0.0:
+            a = 0.0
+        p, _ = lf_period(L_full, float(np.clip(rd[t], 0.3, 2.7)))
+        p = p - p.mean()
+        u_cyc = np.cumsum(p)
+        u_cyc = np.maximum(u_cyc - u_cyc[0], 0.0)
+        pk = float(u_cyc.max())
+        if pk > 1e-12:
+            u_cyc = u_cyc * (a * peak_flow_cm3s / pk)
+        if L < L_full:
+            # 句末截断周期线性收尾，避免阶跃咔哒
+            u_cyc = u_cyc[:L] * np.linspace(1.0, 0.0, L)
+        ug[t:t + L] = u_cyc
+        t += L
+    return ug
