@@ -1,6 +1,6 @@
 {
  "version": "g004-v2",
- "n_params": 597,
+ "n_params": 598,
  "area_function_source": "T1 vowels: Story 2008 JASA 123:327 Table I (specs/g0-seed.md §3) | E/er: Story et al. 2018 JASA 143:3079 Table IV Adult Female + Story 2005 (specs/g002-e01.md, specs/g003-e04.md) | schwa/ii/iii: three-zone baseline (preserved per g003-e04 lesson)",
  "params": [
   {
@@ -1612,6 +1612,18 @@
     "M2"
    ],
    "source": "Mandarin anticipatory nasal coarticulation"
+  },
+  {
+   "name": "artic_tau_cons_ms",
+   "meaning": "辅音收紧因子（Story 2005 Tier II）的发音动作时间常数：舌尖、唇、舌背闭合与除阻的速度；元音基底仍用 artic_tau_ms（g005-e02）",
+   "unit": "ms",
+   "min": 1.0,
+   "max": 20.0,
+   "default": 4.0,
+   "shape": [],
+   "tune": [
+    "M2"
+   ]
   }
  ]
 }
