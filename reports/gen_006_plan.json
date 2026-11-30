@@ -1,0 +1,79 @@
+[
+ {
+  "id": "g006-e00",
+  "type": "parametric",
+  "hypothesis": "M2 同代对照：父版本 g005-e02（引擎 HEAD + params/g005-e02.json），不改代码，开 M1 守护、冻结韵律，调全部现有 M2 参数（3×100）",
+  "parent": "g005-e02",
+  "touched_modules": [
+   "params"
+  ],
+  "spec_needed": false,
+  "start_mode": "interior",
+  "freeze": "syl_dur_ms,f0_base_hz,f0_range_st,declination_st_per_s",
+  "search": "",
+  "prediction": {
+   "primary_metric": "T2.syllable_acc",
+   "expected_delta": "0.333 → 0.33–0.37",
+   "target_diagnostic": "M1 约束保持；∅→<del>（43）不变到 −20%"
+  }
+ },
+ {
+  "id": "g006-e01",
+  "type": "physics",
+  "hypothesis": "边音侧腔重试（g005-e03 的 kl_core_lat 移到 g005-e02 引擎上），只搜 /l/ 相关 5 个参数；正式能量检查改为同时测有侧腔的内核（t0_api 新增 zero_input_energy_lat，dynamic_t0_check 自动调用）。与父版本 g005-e02（0.333）比",
+  "parent": "g005-e02",
+  "touched_modules": [
+   "engine/tract/kl.py",
+   "engine/synth.py",
+   "engine/control/gestures.py",
+   "engine/t0_api.py",
+   "params/schema.json",
+   "tools/dynamic_t0_check.py"
+  ],
+  "spec_needed": false,
+  "start_mode": "interior",
+  "freeze": "syl_dur_ms,f0_base_hz,f0_range_st,declination_st_per_s",
+  "search": "lat_couple_area_cm2,lat_pocket_area_cm2,lat_pocket_length_cm,approx_area_l,dur_approx_ms",
+  "prediction": {
+   "primary_metric": "T2.syllable_acc",
+   "expected_delta": "相对父版本 0.333：+0.000–+0.015",
+   "target_diagnostic": "l 的 ∅+<del> 60/124 → ≤ 45；其余声母不变；T3.cer 不差于 0.474 超过 2σ"
+  }
+ },
+ {
+  "id": "g006-e02",
+  "type": "parametric",
+  "hypothesis": "辅音部位按解剖次序收窄范围（lab [0,0.02]、labdent [0,0.04]、dent [0.06,0.11]、alv [0.11,0.17]、ret [0.17,0.25]、pal [0.25,0.36]、vel [0.36,0.55]，均为距唇的声道长度分数），只调这 7 个参数。g005-e01 在共用 [0,0.6] 下把部位调成违反解剖次序。与父版本比",
+  "parent": "g005-e02",
+  "touched_modules": [
+   "params/schema.json"
+  ],
+  "spec_needed": false,
+  "start_mode": "interior",
+  "freeze": "syl_dur_ms,f0_base_hz,f0_range_st,declination_st_per_s",
+  "search": "place_lab,place_labdent,place_dent,place_alv,place_ret,place_pal,place_vel",
+  "prediction": {
+   "primary_metric": "T2.syllable_acc",
+   "expected_delta": "相对父版本 0.333：+0.000–+0.02",
+   "target_diagnostic": "部位混淆 12 项（93）降 ≥ 15%；部位次序保持"
+  }
+ },
+ {
+  "id": "g006-e03",
+  "type": "parametric",
+  "hypothesis": "语速分支：与对照 e00 相同，但不冻结 syl_dur_ms（其余韵律仍冻结），检验 M1 守护在语速可调时是否挡住 T2 收益，并看较长或较短音节对整音节删除（∅→<del> 43、u/ao/ou/i 韵母删除）的作用。与对照 e00 比",
+  "parent": "g005-e02",
+  "touched_modules": [
+   "params"
+  ],
+  "spec_needed": false,
+  "start_mode": "interior",
+  "freeze": "f0_base_hz,f0_range_st,declination_st_per_s",
+  "search": "",
+  "prediction": {
+   "primary_metric": "T2.syllable_acc",
+   "expected_delta": "相对对照 e00：−0.01–+0.03",
+   "target_diagnostic": "syl_dur_ms 停在 190–260 ms（守护下限附近或更长）；M1 约束保持；韵母整体删除（u/i/ao/ou → <del> 合计 117）变化 ±20%"
+  }
+ }
+]

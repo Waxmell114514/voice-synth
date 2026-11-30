@@ -1,0 +1,16 @@
+{
+ "id": "g006-e00",
+ "parent": "g005-e02",
+ "type": "parametric",
+ "hypothesis": "M2 同代对照：父版本 g005-e02（引擎 HEAD + params/g005-e02.json），不改代码，开 M1 守护、冻结韵律，调全部现有 M2 参数（3×100）",
+ "freeze": "syl_dur_ms,f0_base_hz,f0_range_st,declination_st_per_s",
+ "search": "",
+ "prediction": {
+  "primary_metric": "T2.syllable_acc",
+  "expected_delta": "0.333 → 0.33–0.37",
+  "target_diagnostic": "M1 约束保持；∅→<del>（43）不变到 −20%"
+ },
+ "milestone": "M2",
+ "written_at": "2026-11-30T03:20Z",
+ "author": "orchestrator (Planner)"
+}
