@@ -1,5 +1,20 @@
 [
  {
+  "id": "g006-e03",
+  "params": "params/g006-e03.json",
+  "engine_commit": "f0e6322",
+  "scores": {
+   "T1.formant_rel_error": 0.06296,
+   "T2.syllable_acc": 0.36256,
+   "T2.tone_acc": 0.3624,
+   "T3.cer": 0.46145,
+   "T3.pinyin_err": 0.41467
+  },
+  "penalty": 0.00085,
+  "context_failures": 6,
+  "note": "第 6 代前沿：语速解冻的全量调参（收益来自非语速参数）；schema 含 e02 的部位范围。M1 余量薄"
+ },
+ {
   "id": "g005-e02",
   "params": "params/g005-e02.json",
   "engine_commit": "0ccb753",
@@ -12,7 +27,7 @@
   },
   "penalty": 0.00085,
   "context_failures": 0,
-  "note": "第 5 代前沿：双速率发音 + 守护对照式调参（韵律冻结）"
+  "note": "第 5 代前沿，被 g006-e03 取代"
  },
  {
   "id": "g004-e02",
