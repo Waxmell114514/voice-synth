@@ -1,5 +1,20 @@
 [
  {
+  "id": "g005-e02",
+  "params": "params/g005-e02.json",
+  "engine_commit": "0ccb753",
+  "scores": {
+   "T1.formant_rel_error": 0.06023,
+   "T2.syllable_acc": 0.3327,
+   "T2.tone_acc": 0.33002,
+   "T3.cer": 0.47418,
+   "T3.pinyin_err": 0.42594
+  },
+  "penalty": 0.00085,
+  "context_failures": 0,
+  "note": "第 5 代前沿：双速率发音 + 守护对照式调参（韵律冻结）"
+ },
+ {
   "id": "g004-e02",
   "params": "params/g002-e06.json",
   "engine_commit": "50bedbe",
@@ -12,7 +27,7 @@
   },
   "penalty": 0.00085,
   "context_failures": 0,
-  "note": "第 4 代前沿：v2 引擎 + e02 收尾修复；M1 已验收（隐藏集 T1 0.0603）"
+  "note": "第 4 代前沿，被 g005-e02 取代"
  },
  {
   "id": "g004-e00",
