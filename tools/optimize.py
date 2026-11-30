@@ -484,6 +484,7 @@ def main():
                     help="interior: 热启动但贴边参数内收 2%%（默认）；warm: 原样热启动；cold: 从 schema 默认起步")
     ap.add_argument("--interior-margin", type=float, default=0.02)
     ap.add_argument("--cal-file", default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--search", default="", help="逗号分隔的参数名：只搜这些（覆盖里程碑默认搜索空间，用于只调新机制自身参数的分支）")
     ap.add_argument("--freeze", default="", help="逗号分隔的参数名：从搜索空间中去掉、保持父值（如冻结韵律以便公平比较物理分支）")
     a = ap.parse_args()
 
@@ -499,6 +500,14 @@ def main():
         vals = {p["name"]: copy.deepcopy(par["values"].get(p["name"], p["default"])) for p in schema["params"]}
 
     arrays, scalars, _ = search_lists(schema, a.milestone)
+    only = [x.strip() for x in a.search.split(",") if x.strip()]
+    if only:
+        shp = {p["name"]: bool(p.get("shape")) for p in schema["params"]}
+        miss = [x for x in only if x not in shp]
+        if miss:
+            raise SystemExit(f"--search 中有 schema 未声明的参数: {miss}")
+        arrays = [x for x in only if shp[x]]
+        scalars = [x for x in only if not shp[x]]
     frozen = {x.strip() for x in a.freeze.split(",") if x.strip()}
     arrays = [x for x in arrays if x not in frozen]
     scalars = [x for x in scalars if x not in frozen]
