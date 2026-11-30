@@ -37,3 +37,4 @@
 {"time": "2026-11-30T11:24:02", "experiment": "g006-e00", "set": "dev", "suite": "dev", "tiers": ["T0", "T1", "T2", "T3"], "params_sha256": "e10c5052e43160e0"}
 {"time": "2026-11-30T12:23:03", "experiment": "g006-e02", "set": "dev", "suite": "dev", "tiers": ["T0", "T1", "T2", "T3"], "params_sha256": "5707be34f58d68b3"}
 {"time": "2026-11-30T13:25:55", "experiment": "g006-e03", "set": "dev", "suite": "dev", "tiers": ["T0", "T1", "T2", "T3"], "params_sha256": "f4142c44a8cafe47"}
+{"time": "2026-11-30T14:28:39", "experiment": "g006-e01", "set": "dev", "suite": "dev", "tiers": ["T0", "T1", "T2", "T3"], "params_sha256": "3acde68b51edf8b2"}
