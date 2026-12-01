@@ -93,20 +93,23 @@ def _lp1(x, al):
     return y
 
 
+PLACE_BAND = {"dent": 1, "alv": 1, "ret": 2, "pal": 3, "lab": 4, "labdent": 4, "vel": 5}
+
+
 class Timeline:
     def __init__(self, P, frame_s):
         self.P = P
         self.fs = frame_s
-        self.keys = []   # (t, A, Avp, nidx, ngain, voice, ag)
+        self.keys = []   # (t, A, Avp, nidx, ngain, voice, ag, B, nplace)
         self.f0k = []    # (t, chao_level, phrase_t)
 
-    def key(self, t, A, Avp=0.0, nidx=-1, ngain=0.0, voice=1.0, ag=None, base=None):
+    def key(self, t, A, Avp=0.0, nidx=-1, ngain=0.0, voice=1.0, ag=None, base=None, nplace=0):
         """base：该关键帧的元音基底面积（Story 2005 Tier I）；A = base × 辅音收紧因子。缺省 base = A（无收紧）。"""
         if ag is None:
             ag = self.P["ag_voiced_cm2"] if voice > 0 else 0.0
         A = np.asarray(A, float)
         B = A if base is None else np.asarray(base, float)
-        self.keys.append((t, A, float(Avp), int(nidx), float(ngain), float(voice), float(ag), B))
+        self.keys.append((t, A, float(Avp), int(nidx), float(ngain), float(voice), float(ag), B, int(nplace)))
 
     def offset_hold(self, t, gap, neutral):
         """停顿/句尾：先停发声、后放松发音器官（g004-e02）。
@@ -129,7 +132,7 @@ class Timeline:
         for i in range(len(K) - 1, 0, -1):
             p, q = K[i - 1], K[i]
             if q[0] - p[0] < 1e-9 and p[5] == 0.0 and p[6] == 0.0:
-                K[i - 1] = (p[0], q[1], q[2]) + tuple(p[3:7]) + (q[7],)
+                K[i - 1] = (p[0], q[1], q[2]) + tuple(p[3:7]) + (q[7], p[8])
         kt = np.array([k[0] for k in K])
         N = K[0][1].shape[0]
         # 双速率（g005-e02）：元音基底 B 与辅音收紧因子 Cf = A / B 分别插值、分别平滑，A = B·Cf
@@ -143,13 +146,17 @@ class Timeline:
         voice = np.interp(t, kt, [k[5] for k in K])
         ag = np.interp(t, kt, [k[6] for k in K])
         ngain = np.interp(t, kt, [k[4] for k in K])
-        # 噪声位置：取最近的有噪声关键帧（分段常数）
+        # 噪声位置与部位谱带：取最近的有噪声关键帧（分段常数）
         idx = np.searchsorted(kt, t, side="right") - 1
         idx = np.clip(idx, 0, len(K) - 1)
         nidx = np.array([K[i][3] for i in idx], dtype=np.int64)
+        nplace = np.array([K[i][8] for i in idx], dtype=np.int64)
         nxt = np.clip(idx + 1, 0, len(K) - 1)
-        nidx = np.where(nidx < 0, np.array([K[i][3] for i in nxt]), nidx)
+        take_nxt = nidx < 0
+        nidx = np.where(take_nxt, np.array([K[i][3] for i in nxt]), nidx)
+        nplace = np.where(take_nxt, np.array([K[i][8] for i in nxt]), nplace)
         ngain = np.where(nidx < 0, 0.0, ngain)
+        nplace = np.where(nidx < 0, 0, nplace)
         # F0：按句段内相对时间计算下倾并设上限，避免长句后半段掉出声调区间
         if self.f0k:
             ft = np.array([x[0] for x in self.f0k])
@@ -163,16 +170,15 @@ class Timeline:
         decl = np.maximum(P["declination_st_per_s"] * phrase_t, -3.0)
         st = (lev - 3.0) / 4.0 * P["f0_range_st"] + decl
         f0 = P["f0_base_hz"] * 2.0 ** (st / 12.0)
-        # 发音器官惯性：临界阻尼二阶平滑（两级一阶低通，各 τ/2）
-        # 对 ngain / voice 同步施加温和一阶对齐（τ/2），避免面积滞后把不送气塞音除阻爆破完全抹掉
+        # 发音器官惯性：元音基底慢平滑(al)、辅音收紧与湍流增益快平滑(alc)，保持除阻爆破时间对齐
         al = float(np.exp(-self.fs / (0.5 * P["artic_tau_ms"] * 1e-3)))
         alc = float(np.exp(-self.fs / (0.5 * P["artic_tau_cons_ms"] * 1e-3)))
         A = _lp1(_lp1(B, al), al) * _lp1(_lp1(Cf, alc), alc)
         Avp = _lp1(_lp1(Avp, al), al); ag = _lp1(_lp1(ag, al), al)
-        ngain = _lp1(ngain, al)
+        ngain = _lp1(ngain, alc)
         voice = np.clip(_lp1(voice, al), 0.0, 1.0)
         A = np.maximum(A, P["min_area"])
-        return A, Avp, nidx, ngain, voice, ag, f0
+        return A, Avp, nidx, ngain, voice, ag, f0, nplace
 
 
 def plan(tokens, P, frame_s):
@@ -252,6 +258,7 @@ def _syllable(tl, P, V, t0, D, ini, fin, tone, prev_tone, is_last, phrase_t0):
         pf = P[f"place_{place}"]
         rc, sc, mc = _cshape(P, place)
         ci = place_index(P, place)
+        pb = PLACE_BAND[place]
         if manner in ("stop_u", "stop_a", "affr_u", "affr_a"):
             clo = constrict(first, pf, rc, P["closure_area"], sc, mc)
             asp_ = manner.endswith("_a")
@@ -267,17 +274,17 @@ def _syllable(tl, P, V, t0, D, ini, fin, tone, prev_tone, is_last, phrase_t0):
                 rel = constrict(first, pf, rc, P["release_area"], sc, mc)
                 burst_g = G * 10.0 ** P["noise_g_burst_log10"]
                 hold_rel = min(0.010, 0.7 * vot)
-                tl.key(t + 0.001, rel, nidx=ci, ngain=burst_g, voice=0.0, ag=ag, base=first)
+                tl.key(t + 0.001, rel, nidx=ci, ngain=burst_g, voice=0.0, ag=ag, base=first, nplace=pb)
                 if hold_rel > 0.002:
-                    tl.key(t + hold_rel, rel, nidx=ci, ngain=burst_g * 0.7, voice=0.0, ag=ag, base=first)
+                    tl.key(t + hold_rel, rel, nidx=ci, ngain=burst_g * 0.7, voice=0.0, ag=ag, base=first, nplace=pb)
                 t += vot
                 tl.key(t, first, voice=0.0, ag=ag)
             else:
                 fr = constrict(first, pf, rc, P["fric_area"], sc, mc)
                 dfr = P["dur_affr_fric_asp_ms" if asp_ else "dur_affr_fric_unasp_ms"] * ms
-                tl.key(t + 0.001, fr, nidx=ci, ngain=G, voice=0.0, ag=ag, base=first)
+                tl.key(t + 0.001, fr, nidx=ci, ngain=G, voice=0.0, ag=ag, base=first, nplace=pb)
                 t += dfr
-                tl.key(t, fr, nidx=ci, ngain=G, voice=0.0, ag=ag, base=first)
+                tl.key(t, fr, nidx=ci, ngain=G, voice=0.0, ag=ag, base=first, nplace=pb)
                 t += 0.008
                 tl.key(t, first, voice=0.0, ag=ag)
         elif manner in ("fric", "fric_h"):
@@ -285,9 +292,9 @@ def _syllable(tl, P, V, t0, D, ini, fin, tone, prev_tone, is_last, phrase_t0):
             G = noise_G(P, place)
             ag = P["ag_abduct_cm2"]
             dfr = P["dur_fric_ms"] * ms
-            tl.key(t, fr, nidx=ci, ngain=G, voice=0.0, ag=ag, base=first)
+            tl.key(t, fr, nidx=ci, ngain=G, voice=0.0, ag=ag, base=first, nplace=pb)
             t += dfr
-            tl.key(t, fr, nidx=ci, ngain=G, voice=0.0, ag=ag, base=first)
+            tl.key(t, fr, nidx=ci, ngain=G, voice=0.0, ag=ag, base=first, nplace=pb)
             t += 0.008
             tl.key(t, first, voice=0.0, ag=ag)
         elif manner == "nasal":

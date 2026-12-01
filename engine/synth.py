@@ -38,7 +38,7 @@ def render(tokens, P, seed):
     block = max(1, int(round(fs_sim * 1e-3)))
     frame_s = block / fs_sim
     tl, total = plan(tokens, P, frame_s)
-    A, Avp, nidx, ngain, voice, ag, f0f = tl.render(total)
+    A, Avp, nidx, ngain, voice, ag, f0f, nplace = tl.render(total)
     nb = A.shape[0]
     n = nb * block
     # 逐采样源控制
@@ -51,16 +51,40 @@ def render(tokens, P, seed):
     ug = glottal_flow(f0 * (vamp > 0.05), rd, vamp, fs_sim, rng,
                       peak_flow_cm3s=P["ug_ac_peak_cm3s"],
                       jitter=P["jitter"], shimmer=P["shimmer"])
-    # 湍流噪声源（specs/g001-e07.md）：准静态气流 → Stevens 律幅度 × 系数 G × 谱着色噪声
+    # 口腔内压储能气动模型（specs/g004-e03.md）：闭塞蓄压 + 双速率快速除阻产生真实塞音释压爆破瞬态
     clo = max(P["closure_area"], P["min_area"])
-    udc, frac_oral = TB.dc_flow(A, Avp, ag, P["p_sub_pa"], clo)
-    amp_c = TB.constriction_amp(A, clo, nidx, udc * frac_oral, P["re_crit"], P["p_sub_pa"]) * ngain
-    ugl = TB.lowpass_flow(np.interp(fi, np.arange(nb), udc) + ug, fs_sim)
+    comp = 10.0 ** float(P.get("po_compliance_log10", -4.0))
+    u_c, u_g, frac_oral = TB.pressure_flow(A, Avp, ag, P["p_sub_pa"], clo, frame_s, comp)
+    amp_c = TB.constriction_amp(A, clo, nidx, u_c * frac_oral, P["re_crit"], P["p_sub_pa"]) * ngain
+    ugl = TB.lowpass_flow(np.interp(fi, np.arange(nb), u_g) + ug, fs_sim)
     ag_s = np.interp(fi, np.arange(nb), ag)
     ab = np.clip((ag_s - P["ag_voiced_cm2"]) / max(P["ag_abduct_cm2"] - P["ag_voiced_cm2"], 1e-3), 0.0, 1.0)
     g_g = 10.0 ** (P["noise_g_asp_log10"] + P["noise_g_breath_rel_log10"] * (1.0 - ab))
     g_raw = TB.color_noise(rng.standard_normal(n), fs_sim, P.get("asp_fc_hz", 3500.0), hp_hz=300.0)
-    c_raw = TB.color_noise(rng.standard_normal(n), fs_sim, P.get("fric_fc_hz", 6500.0), hp_hz=700.0)
+    c_white = rng.standard_normal(n)
+    # 按部位分化的物理湍流谱着色（Shadle 1990 / Stevens 1998）：仅对本句实际出现的部位滤波
+    bands = {
+        1: (P.get("fric_hp_dent_hz", 3500.0), P.get("fric_fc_dent_hz", 8500.0)),   # s/z/c, d/t
+        2: (P.get("fric_hp_ret_hz", 1800.0), P.get("fric_fc_ret_hz", 4800.0)),     # sh/zh/ch
+        3: (P.get("fric_hp_pal_hz", 2600.0), P.get("fric_fc_pal_hz", 6800.0)),     # x/j/q
+        4: (700.0, P.get("fric_fc_hz", 6500.0)),                                   # f, b/p
+        5: (500.0, P.get("asp_fc_hz", 3500.0)),                                    # h, g/k
+    }
+    active_bands = set(int(b) for b in np.unique(nplace) if b > 0)
+    if not active_bands:
+        c_raw = np.zeros(n)
+    elif len(active_bands) == 1:
+        b0 = next(iter(active_bands))
+        hp_b, fc_b = bands[b0]
+        c_raw = TB.color_noise(c_white, fs_sim, fc_b, hp_hz=hp_b)
+    else:
+        c_raw = np.zeros(n)
+        nplace_s = nplace[np.minimum(np.arange(n) // block, nb - 1)]
+        for b0 in sorted(active_bands):
+            hp_b, fc_b = bands[b0]
+            filt = TB.color_noise(c_white, fs_sim, fc_b, hp_hz=hp_b)
+            mask = (nplace_s == b0)
+            c_raw[mask] = filt[mask]
     gsrc = TB.stevens_amp(ugl, ag_s, P["re_crit"], P["p_sub_pa"]) * g_g * g_raw
     noise = np.interp(fi, np.arange(nb), amp_c) * c_raw
     gidx = int(np.clip(round(TB.GLOTTAL_SRC_CM / dx_cm), 0, N_SECT - 2))

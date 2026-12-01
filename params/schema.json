@@ -1,6 +1,6 @@
 {
- "version": "g004-v2",
- "n_params": 598,
+ "version": "g006-v2.1",
+ "n_params": 605,
  "area_function_source": "T1 vowels: Story 2008 JASA 123:327 Table I (specs/g0-seed.md §3) | E/er: Story et al. 2018 JASA 143:3079 Table IV Adult Female + Story 2005 (specs/g002-e01.md, specs/g003-e04.md) | schwa/ii/iii: three-zone baseline (preserved per g003-e04 lesson)",
  "params": [
   {
@@ -1645,6 +1645,76 @@
    "tune": [
     "M2"
    ]
+  },
+  {
+   "name": "po_compliance_log10",
+   "meaning": "口腔集总顺应 C（空气可压缩性 + 颊壁顺应）的 log10（specs/g004-e03.md，配合双速率除阻产生真实塞音释压爆破）",
+   "unit": "log10(cm^5/dyn)",
+   "min": -5.0,
+   "max": -3.0,
+   "default": -4.0,
+   "shape": [],
+   "source": "specs/g004-e03.md / Rothenberg 1968 / Stevens 1998"
+  },
+  {
+   "name": "fric_hp_dent_hz",
+   "meaning": "舌尖前/齿龈障碍擦音与爆破（s z c d t）源谱高通下限频率",
+   "unit": "Hz",
+   "min": 2000.0,
+   "max": 5500.0,
+   "default": 3500.0,
+   "shape": [],
+   "source": "Shadle 1990 / Stevens 1998 (sibilant obstacle jet spectrum)"
+  },
+  {
+   "name": "fric_fc_dent_hz",
+   "meaning": "舌尖前/齿龈障碍擦音与爆破（s z c d t）源谱低通上限频率",
+   "unit": "Hz",
+   "min": 6000.0,
+   "max": 10000.0,
+   "default": 8500.0,
+   "shape": [],
+   "source": "Shadle 1990 / Stevens 1998"
+  },
+  {
+   "name": "fric_hp_ret_hz",
+   "meaning": "卷舌擦音/塞擦音（sh zh ch）源谱高通下限频率",
+   "unit": "Hz",
+   "min": 1000.0,
+   "max": 3500.0,
+   "default": 1800.0,
+   "shape": [],
+   "source": "Lee et al. 2012 / Shadle 1990 (retroflex/postalveolar spectrum)"
+  },
+  {
+   "name": "fric_fc_ret_hz",
+   "meaning": "卷舌擦音/塞擦音（sh zh ch）源谱低通上限频率",
+   "unit": "Hz",
+   "min": 3800.0,
+   "max": 8000.0,
+   "default": 4800.0,
+   "shape": [],
+   "source": "Lee et al. 2012 / Shadle 1990"
+  },
+  {
+   "name": "fric_hp_pal_hz",
+   "meaning": "龈腭擦音/塞擦音（x j q）源谱高通下限频率",
+   "unit": "Hz",
+   "min": 1500.0,
+   "max": 4500.0,
+   "default": 2600.0,
+   "shape": [],
+   "source": "Lee et al. 2012 (Mandarin alveolo-palatal fricative spectrum)"
+  },
+  {
+   "name": "fric_fc_pal_hz",
+   "meaning": "龈腭擦音/塞擦音（x j q）源谱低通上限频率",
+   "unit": "Hz",
+   "min": 4800.0,
+   "max": 9500.0,
+   "default": 6800.0,
+   "shape": [],
+   "source": "Lee et al. 2012"
   }
  ]
 }

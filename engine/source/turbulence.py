@@ -16,7 +16,9 @@
 CGS 单位：cm、g、s；压力 dyn/cm²（1 Pa = 10 dyn/cm²）。
 """
 from functools import lru_cache
+import math
 import numpy as np
+from numba import njit
 from scipy.signal import butter, lfilter, sosfilt
 
 RHO = 1.14e-3      # g/cm³，37 °C 空气（规格第 1 节，S6）
@@ -39,6 +41,60 @@ def dc_flow(A, Avp, ag, p_sub_pa, closure_area):
     ok = (ac > 1e-9) & (ag > 1e-9)
     u[ok] = np.sqrt(2.0 * p / RHO) / np.sqrt(1.0 / ag[ok] ** 2 + 1.0 / ac[ok] ** 2)
     return u, frac_oral
+
+
+@njit(cache=True, fastmath=False, nogil=True)
+def _solve_pressure_flow(ac, ag, p_sub_dyn, dt_s, compliance):
+    """口腔内压集总顺应模型（specs/g004-e03.md）：后向欧拉 + 严格单调二分求解。
+    C dP_o/dt = U_g(P_o) - U_c(P_o)，无条件稳定，P_o 恒在 [0, P_s]。"""
+    nf = ac.shape[0]
+    u_c = np.zeros(nf)
+    u_g = np.zeros(nf)
+    po = 0.0
+    inv_rho2 = 2.0 / RHO
+    cdt = compliance / max(dt_s, 1e-6)
+    for i in range(nf):
+        aci = ac[i] if ac[i] > 0.0 else 0.0
+        agi = ag[i] if ag[i] > 0.0 else 0.0
+        if cdt <= 0.0:
+            # 准静态极限
+            if aci > 1e-9 and agi > 1e-9:
+                u = math.sqrt(inv_rho2 * p_sub_dyn) / math.sqrt(1.0 / (agi * agi) + 1.0 / (aci * aci))
+                u_c[i] = u
+                u_g[i] = u
+                po = p_sub_dyn * (agi * agi) / (agi * agi + aci * aci)
+            else:
+                po = p_sub_dyn if (agi > 1e-9 and aci <= 1e-9) else 0.0
+            continue
+        if agi <= 1e-9 and aci <= 1e-9:
+            continue
+        # F(x) = cdt*(x - po) - agi*sqrt(2*(ps - x)/rho) + aci*sqrt(2*x/rho) 在 [0, ps] 严格单增
+        lo = 0.0
+        hi = p_sub_dyn
+        for _ in range(36):
+            mid = 0.5 * (lo + hi)
+            ug_m = agi * math.sqrt(inv_rho2 * max(p_sub_dyn - mid, 0.0))
+            uc_m = aci * math.sqrt(inv_rho2 * max(mid, 0.0))
+            if cdt * (mid - po) - ug_m + uc_m < 0.0:
+                lo = mid
+            else:
+                hi = mid
+        po = 0.5 * (lo + hi)
+        u_g[i] = agi * math.sqrt(inv_rho2 * max(p_sub_dyn - po, 0.0))
+        u_c[i] = aci * math.sqrt(inv_rho2 * max(po, 0.0))
+    return u_c, u_g
+
+
+def pressure_flow(A, Avp, ag, p_sub_pa, closure_area, dt_s, compliance):
+    """含口腔内压储能的出口流量 U_c（驱口腔收紧/爆破源）、声门流入 U_g（驱声门源）与口腔份额 frac_oral。
+    闭塞期间 P_o 蓄压至 P_sub，配合双速率快速除阻（artic_tau_cons_ms）产生真实塞音释压爆破瞬态。"""
+    ao = np.maximum(A.min(axis=1) - closure_area, 0.0)
+    ac = ao + np.maximum(Avp, 0.0)
+    frac_oral = np.where(ac > 1e-9, ao / np.maximum(ac, 1e-9), 0.0)
+    ag_c = np.ascontiguousarray(np.maximum(ag, 0.0), dtype=np.float64)
+    ac_c = np.ascontiguousarray(ac, dtype=np.float64)
+    u_c, u_g = _solve_pressure_flow(ac_c, ag_c, float(p_sub_pa) * 10.0, float(dt_s), float(max(compliance, 0.0)))
+    return u_c, u_g, frac_oral
 
 
 def stevens_amp(u, a, re_crit, p_sub_pa):
@@ -92,10 +148,10 @@ def _color_sos(fs_key, fc_key, hp_key):
 
 def color_noise(x, fs, fc_hz, hp_hz=300.0):
     """湍流噪声源谱着色（Stevens 1998 / Shadle 1990，specs/g001-e07.md §2.4）。
-    把全频段白噪声整形为物理喷流湍流谱（二阶低通截止 fc_hz，可选高通去次声），并保持单位均方根增益归一化。"""
+    把全频段白噪声整形为物理喷流湍流谱（二阶带通/低通），并按理论带通增益归一化（严格线性时不变）。"""
     nyq = 0.5 * fs
     fc = float(np.clip(fc_hz, 400.0, 0.45 * fs))
-    hp = float(np.clip(hp_hz, 0.0, 0.5 * fc))
+    hp = float(np.clip(hp_hz, 0.0, max(0.0, fc - 300.0)))
     sos = _color_sos(round(float(fs), 1), round(fc, 1), round(hp, 1))
     y = sosfilt(sos, x)
     bw_frac = max((fc - hp) / nyq, 1e-4)
