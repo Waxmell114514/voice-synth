@@ -1,11 +1,11 @@
 language: zh-CN
-protocol_version: 2              # v2 迭代协议（2026-11-29 重构：合并 001–006 有效规则，消除热启动贴边与过度官僚死锁）
+protocol_version: 2.1            # v2.1（2026-11-30：解除 M1 0.0633 针眼锁死，恢复语境检查独立性，强制机制低维 --search + top-k 复评）
 auto_freeze: true
 freeze_checks:
   human_beats_baseline_on_every_metric: true
   human_T3_cer_max: 0.05        # 已校准（2026-11-24）：保持 0.05 不放宽
 generation:
-  k_hypotheses: 3                # v2：每代 3 个高杠杆假设，提高吞吐与审查质量（原 6 个易凑数内卷）
+  k_hypotheses: 3                # 每代 3 个高杠杆假设
   min_targeting_worst_diagnostic: 2
   min_exploratory: 1
   population_size: 8
@@ -13,10 +13,12 @@ generation:
   stall_generations: 5
 optimizer:
   method: cma-es
-  evals_per_variant: 300         # 3 个种子 × 100；M1 走进程内快速评估（~10 秒），M2–M4 复用常驻 EngineRunner
+  evals_per_variant: 300         # 3 个种子 × 100
   seeds_per_variant: 3           # 种子 1,2,3，取中位数
   start_mode: interior           # interior（贴边参数自动内收 2% + 反射边界解码）；physics 可用 cold
   interior_margin: 0.02
+  top_k_reeval: 5                # M2–M4 每种子结束对 top-5 候选加测 seed 1,2 取 3 种子均值，消除单种子赢家诅咒
+  max_mechanism_dims: 12         # M2+ 结构/物理分支用 --search 仅调自身强相关参数（≤ 12 维）
   dev_subset_sentences: 30
 eval_quota_per_experiment: 2
 param_cap: 3000
@@ -25,11 +27,13 @@ gates:                           # 阶段 0.3 已校准（2026-11-24），严禁
   M2_syllable_acc_min: 0.93
   M2_tone_acc_min: 0.918
   M3_dev_cer_max: 0.093
-m1_plausibility:                 # M1 唯一附加物理合理性软门槛（不再因单段贴边一票否决）
+m1_plausibility:                 # M1 过关后在 M2–M4 保持的约束（直接锚定过关线安全余量，不再用 0.0603×1.05=0.0633 针眼）
+  t1_keep_max: 0.085             # 比 M1 过关线 0.099 低 14% 安全余量；优化器硬过滤线 0.080
   penalty_max: 0.015
   context_failure_rate_max: 0.05
+  clicks_mixed_warn_max: 60.0    # 防止擦音增益拉爆（如 g006-e03 的 114）
 escalate:
-  # v2：仅在“无物理解释的异常”或疑似违反 CONSTRAINTS 时 escalate；合法的大幅正向进步直接 accept！
+  # 仅在“无物理解释的异常”或疑似违反 CONSTRAINTS 时 escalate；合法的大幅正向进步直接 accept！
   single_gen_main_metric_jump: 0.35
   require_unexplained_for_escalate: true
 budget:

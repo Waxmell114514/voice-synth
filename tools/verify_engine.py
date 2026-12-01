@@ -95,16 +95,28 @@ def main():
     if not a.quick and os.path.exists(cal):
         report["context"] = _run_json([sys.executable, os.path.join(root, "tools", "context_vowel_check.py"), prm], root)
 
-    # M1 约束（M1 过关后转为约束，MISSION / config.m1_plausibility）：罚项 < penalty_max；跑了语境检查时失败率 < 上限
+    # M1 约束与物理健康检查（MISSION / config.m1_plausibility）
     import yaml
     cfgm = yaml.safe_load(open(os.path.join(root, "config.yaml"), encoding="utf-8")).get("m1_plausibility", {})
     pen = report["plausibility"].get("penalty")
-    m1 = {"penalty": pen, "penalty_max": cfgm.get("penalty_max"),
-          "penalty_pass": pen is not None and pen < float(cfgm.get("penalty_max", 0.015))}
+    m1 = {
+        "penalty": pen,
+        "penalty_max": cfgm.get("penalty_max"),
+        "penalty_pass": pen is not None and pen < float(cfgm.get("penalty_max", 0.015)),
+        "t1_keep_max": cfgm.get("t1_keep_max", 0.085),
+    }
     if "context" in report and "n_syllables" in report["context"]:
         rate = report["context"]["measure_failures"] / max(report["context"]["n_syllables"], 1)
         m1.update(context_failure_rate=round(rate, 4), context_failure_max=cfgm.get("context_failure_rate_max"),
                   context_pass=rate < float(cfgm.get("context_failure_rate_max", 0.05)))
+    mixed_click = report["dynamic"].get("clicks", {}).get("mixed", {}).get("this")
+    click_warn_max = float(cfgm.get("clicks_mixed_warn_max", 60.0))
+    if mixed_click is not None:
+        m1.update(
+            clicks_mixed=round(float(mixed_click), 2),
+            clicks_mixed_warn_max=click_warn_max,
+            clicks_mixed_ok=float(mixed_click) <= click_warn_max,
+        )
     m1["pass"] = bool(m1["penalty_pass"] and m1.get("context_pass", True))
     report["m1_constraints"] = m1
     report["pass"] = bool(

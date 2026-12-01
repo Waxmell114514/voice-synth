@@ -5,14 +5,15 @@
 1. **里程碑推进第一**：
    - 先判断离当前里程碑过关还差什么。若当前主指标已明显过关，禁止继续在当前层微调，立刻建议验收并进入下一里程碑。
    - **只在正确里程碑改正确物理**：M1 只解决元音共振峰与基本合理性；辅音/声调/鼻韵尾放到 M2；连读/韵律/前端放到 M3；精细声源与微弱声学细节（如梨状窝）放到 M4。不要在 T1（只看 6 个孤立元音频率）下硬做 T1 测不出的机制。
-2. **高杠杆优先**：
-   - 至少 {m} 个假设直击当前混淆矩阵/诊断中**占比最大的错误源**（如 M2/M3 中删除率最高或混淆次数最多的声母/韵母/声调类）。
+2. **高杠杆优先 + 禁止高维混搜（v2.1）**：
+   - 至少 {m} 个假设直击当前混淆矩阵/诊断中**占比最大的错误源**（如整音节删除、塞音/擦音辨识、鼻韵尾、短元音）。
    - 至少 1 个探索性假设。
-   - 不重复已被证伪的方向，除非给出明确的机制差异。
+   - **结构/物理分支必须指定 `search_params`（经 `--search` 传入，≤ 12 维）**，只调与本假设直接相关的参数，严禁放开无关的 28+ 维全量混搜（避免 200 词子集过拟合与归因污染）。
+   - 连续两代未证明有益的方向（如边音侧腔）直接搁置，不得反复重试。
 3. **明确实验类型**：
-   - `enabler`：清晰的结构/代码修复（不调参，直接同参数评估，要求主指标不退步且目标诊断显著变好）。
-   - `physics`：新增物理机制（声道/声源），新参数取文献物理默认值（不强求默认=0 关掉新机制），与同代对照公平比较。
-   - `parametric`：控制律/参数化改进，交由优化器以 `interior` 模式调参。
+   - `enabler`：清晰的结构/代码修复或参数清理（不调参，直接同参数评估，要求主指标不退步且目标诊断显著变好）。
+   - `physics`：新增物理机制（声道/声源/气动），新参数取文献物理默认值，用 `--search` 只搜自身强相关参数（≤ 12 维）。
+   - `parametric`：针对特定子系统的低维控制律/参数化改进（≤ 12 维 `--search`）。
 4. **精确范围与轻量预测**：
    - `touched_modules` 写到具体目录/文件（包含必要的 `synth.py`/`schema.json` 接线，避免无谓流程瑕疵）。
    - `prediction` 只写 2–3 条核心预测（主指标方向与粗略区间 + 目标诊断预期变化），不要堆砌十几条繁琐次级预测。
@@ -20,4 +21,4 @@
 
 ## 输出格式
 严格输出 JSON 数组，每项包含：
-`id`, `type` (`enabler|physics|parametric`), `hypothesis`, `parent`, `touched_modules`, `spec_needed`, `start_mode` (`interior|cold|none`), `prediction`（含 `primary_metric`, `expected_delta`, `target_diagnostic`）。
+`id`, `type` (`enabler|physics|parametric`), `hypothesis`, `parent`, `touched_modules`, `spec_needed`, `start_mode` (`interior|cold|none`), `search_params` (逗号分隔参数名列表，enabler 留空), `prediction`（含 `primary_metric`, `expected_delta`, `target_diagnostic`）。
