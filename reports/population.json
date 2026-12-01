@@ -1,14 +1,63 @@
 [
  {
-  "id": "g002-e06",
-  "params": "params/g002-e06.json",
+  "id": "g006-e03",
+  "params": "params/g006-e03.json",
+  "engine_commit": "f0e6322",
   "scores": {
-   "T1.formant_rel_error": 0.01634,
-   "T3.cer": 0.84461,
-   "T3.pinyin_err": 0.8217
+   "T1.formant_rel_error": 0.06296,
+   "T2.syllable_acc": 0.36256,
+   "T2.tone_acc": 0.3624,
+   "T3.cer": 0.46145,
+   "T3.pinyin_err": 0.41467
   },
-  "penalty": 0.0054,
-  "note": "第 3 代未被取代"
+  "penalty": 0.00085,
+  "context_failures": 6,
+  "note": "第 6 代前沿：语速解冻的全量调参（收益来自非语速参数）；schema 含 e02 的部位范围。M1 余量薄"
+ },
+ {
+  "id": "g005-e02",
+  "params": "params/g005-e02.json",
+  "engine_commit": "0ccb753",
+  "scores": {
+   "T1.formant_rel_error": 0.06023,
+   "T2.syllable_acc": 0.3327,
+   "T2.tone_acc": 0.33002,
+   "T3.cer": 0.47418,
+   "T3.pinyin_err": 0.42594
+  },
+  "penalty": 0.00085,
+  "context_failures": 0,
+  "note": "第 5 代前沿，被 g006-e03 取代"
+ },
+ {
+  "id": "g004-e02",
+  "params": "params/g002-e06.json",
+  "engine_commit": "50bedbe",
+  "scores": {
+   "T1.formant_rel_error": 0.06035,
+   "T2.syllable_acc": 0.23476,
+   "T2.tone_acc": 0.22243,
+   "T3.cer": 0.56424,
+   "T3.pinyin_err": 0.5177
+  },
+  "penalty": 0.00085,
+  "context_failures": 0,
+  "note": "第 4 代前沿，被 g005-e02 取代"
+ },
+ {
+  "id": "g004-e00",
+  "params": "params/g002-e06.json",
+  "engine_commit": "7fd350f",
+  "scores": {
+   "T1.formant_rel_error": 0.06032,
+   "T2.syllable_acc": 0.21201,
+   "T2.tone_acc": 0.20932,
+   "T3.cer": 0.56897,
+   "T3.pinyin_err": 0.52327
+  },
+  "penalty": 0.00085,
+  "context_failures": 0,
+  "note": "M1 验收版本（v2 引擎，未含 e02）"
  },
  {
   "id": "g000-e00",

@@ -1,0 +1,15 @@
+{
+ "id": "g005-e01",
+ "parent": "g004-e02",
+ "milestone": "M2",
+ "type": "parametric",
+ "hypothesis": "把辅音部位 place_*（7 个）与 Story 收紧形状 cons_rc_/cons_sc_/cons_mc_*（21 个）加入 M2 搜索空间。它们决定前腔长度和收紧形状，是部位辨识的主要声学来源，但此前从未进过 M2 调参（e01 只调时长、面积和噪声增益）",
+ "freeze": "syl_dur_ms,f0_base_hz,f0_range_st,declination_st_per_s",
+ "prediction": {
+  "primary_metric": "T2.syllable_acc",
+  "expected_delta": "相对对照 e00：+0.01–+0.04",
+  "target_diagnostic": "部位混淆 12 项合计（zh→f/sh、ch→sh/f、q→x/sh、x→sh、h→sh、g/d/m→l、j→x；e02 上 148）降 ≥ 20%；iang→er（21）下降"
+ },
+ "written_at": "2026-11-29T23:59Z",
+ "author": "orchestrator (Planner)"
+}

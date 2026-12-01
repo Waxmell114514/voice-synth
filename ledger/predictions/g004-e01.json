@@ -1,0 +1,14 @@
+{
+ "id": "g004-e01",
+ "parent": "g004-e00",
+ "milestone": "M2",
+ "type": "parametric",
+ "hypothesis": "M2 同代对照：v2 引擎 + g002-e06 参数，不改代码，用 optimize.py --milestone M2 调现有辅音/鼻音/韵律参数（interior，3 种子 × 100）",
+ "prediction": {
+  "primary_metric": "T2.syllable_acc",
+  "expected_delta": "0.212 → 0.24–0.32",
+  "target_diagnostic": "l→∅、b/d/g→∅ 删除合计下降 20–40%；T1 不变（M2 不调元音面积）；T3.cer 0.569 → 0.52–0.62"
+ },
+ "written_at": "2026-11-29T14:40Z",
+ "author": "orchestrator (Planner)"
+}

@@ -1,0 +1,14 @@
+{
+ "id": "g004-e04",
+ "parent": "g004-e00",
+ "milestone": "M2",
+ "type": "parametric",
+ "hypothesis": "探索：v2 内核下元音 F1 系统偏低 11–17%（wall_loss 上限从 0.01 收到 0.004，父参数被裁剪）。用 M1 优化器在 v2 内核上重拟元音面积与声道参数，检验元音音质回正能否改善 M2 的韵母辨识（an/ang→a 等）",
+ "prediction": {
+  "primary_metric": "T2.syllable_acc",
+  "expected_delta": "0.212 → 0.20–0.25（方向不确定）",
+  "target_diagnostic": "T1 0.060 → 0.015–0.030；/a/、/i/ 的 F1 偏差降到 < 5%；T3.cer 0.569 ± 0.04"
+ },
+ "written_at": "2026-11-29T14:40Z",
+ "author": "orchestrator (Planner)"
+}

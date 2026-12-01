@@ -1,0 +1,19 @@
+{
+ "id": "g004-e03",
+ "parent": "g004-e00",
+ "milestone": "M2",
+ "type": "physics",
+ "hypothesis": "口腔内压储能：声门–口腔两孔口 + 集总顺应 C 的后向欧拉气动模型取代准静态串联流量，使不送气塞音除阻时释放闭塞期间积蓄的口腔压力（探针：ba1/da1/ga1 爆破峰值只有 −36 到 −52 dB）。新参数 po_compliance_log10 取 −4.0，随 M2 调参，与对照 e01 同预算比较",
+ "prediction": {
+  "primary_metric": "T2.syllable_acc",
+  "expected_delta": "相对同代对照 e01：+0.02–+0.06",
+  "target_diagnostic": "b、d、g、j、z、zh 的 ∅ + <del> 合计下降 ≥ 30%（e00：b 34、d 39、g 30、j 47 等）；爆破峰值升到 −30 到 −15 dB；T1 变化 < 0.002"
+ },
+ "written_at": "2026-11-29T14:40Z",
+ "author": "orchestrator (Planner)",
+ "withdrawn_before_implementation": {
+  "hypothesis": "边音 /l/ 用独立的收紧长度 lat_rc（侧向通道长约 1.5–2 cm，比舌尖塞音的 cons_rc_alv 长），并与 approx_area_l 一起交给 M2 调参。现在 /l/ 与 /d/ 共用齿龈收紧形状，0.4 cm² 的短收紧几乎不改变元音（探针：la1 的 /l/ 段口腔输出只比元音低 2.7 dB）",
+  "reason": "实现前探针显示 cons_rc_alv 已是 6 段（约 2 cm），侧向通道长度不是缺口；approx_area_l 已在对照 e01 的 M2 搜索空间内（下限 0.1）"
+ },
+ "amended_at": "2026-11-29T15:05Z"
+}

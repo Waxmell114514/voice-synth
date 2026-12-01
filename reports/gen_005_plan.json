@@ -1,0 +1,76 @@
+[
+ {
+  "id": "g005-e00",
+  "type": "parametric",
+  "hypothesis": "M2 同代对照：父版本 g004-e02（v2 引擎 + e02 收尾修复，参数 params/g002-e06.json），不改代码，调现有 M2 参数。所有调参分支（含对照）开 M1 守护，并冻结韵律参数 syl_dur_ms,f0_base_hz,f0_range_st,declination_st_per_s，预算 3 种子 × 100",
+  "parent": "g004-e02",
+  "touched_modules": [
+   "params"
+  ],
+  "spec_needed": false,
+  "start_mode": "interior",
+  "freeze": "syl_dur_ms,f0_base_hz,f0_range_st,declination_st_per_s",
+  "prediction": {
+   "primary_metric": "T2.syllable_acc",
+   "expected_delta": "0.235 → 0.25–0.30",
+   "target_diagnostic": "T1 ≤ 0.0633、语境失败率 < 5%（守护生效）；不送气塞音 ∅+<del>（209）与 l（73）各降 10–30%"
+  }
+ },
+ {
+  "id": "g005-e01",
+  "type": "parametric",
+  "hypothesis": "把辅音部位 place_*（7 个）与 Story 收紧形状 cons_rc_/cons_sc_/cons_mc_*（21 个）加入 M2 搜索空间。它们决定前腔长度和收紧形状，是部位辨识的主要声学来源，但此前从未进过 M2 调参（e01 只调时长、面积和噪声增益）",
+  "parent": "g004-e02",
+  "touched_modules": [
+   "params/schema.json"
+  ],
+  "spec_needed": false,
+  "start_mode": "interior",
+  "freeze": "syl_dur_ms,f0_base_hz,f0_range_st,declination_st_per_s",
+  "prediction": {
+   "primary_metric": "T2.syllable_acc",
+   "expected_delta": "相对对照 e00：+0.01–+0.04",
+   "target_diagnostic": "部位混淆 12 项合计（zh→f/sh、ch→sh/f、q→x/sh、x→sh、h→sh、g/d/m→l、j→x；e02 上 148）降 ≥ 20%；iang→er（21）下降"
+  }
+ },
+ {
+  "id": "g005-e02",
+  "type": "parametric",
+  "hypothesis": "双速率发音动作（Story 2005 的元音基底 + 辅音叠加两层）：关键帧分别记录元音基底面积与辅音收紧因子，基底用现有 artic_tau_ms 平滑，收紧因子用新的快速时间常数 artic_tau_cons_ms 平滑。现在单一 τ = 10 ms 同时抹平元音过渡和辅音闭合/除阻，塞音除阻、边音释放都被拖慢",
+  "parent": "g004-e02",
+  "touched_modules": [
+   "engine/control/gestures.py",
+   "params/schema.json"
+  ],
+  "spec_needed": false,
+  "start_mode": "interior",
+  "freeze": "syl_dur_ms,f0_base_hz,f0_range_st,declination_st_per_s",
+  "prediction": {
+   "primary_metric": "T2.syllable_acc",
+   "expected_delta": "相对对照 e00：+0.01–+0.04",
+   "target_diagnostic": "b/d/g/j/z/zh 的 ∅+<del>（209）比对照再降 ≥ 15%；l 的 ∅+<del>（73）下降；artic_tau_cons_ms 调到 2–8 ms"
+  }
+ },
+ {
+  "id": "g005-e03",
+  "type": "physics",
+  "hypothesis": "边音侧腔：在齿龈收紧处给 KL 声道加一个闭端旁支（舌面上方的口袋），只在 /l/ 期间以面积 A_lat 与主管耦合，产生约 2–3 kHz 的反共振。e01 把 approx_area_l 调到 0.17 cm² 后 l 仍有 47 次被吞，单靠面积做不出边音",
+  "parent": "g004-e02",
+  "touched_modules": [
+   "engine/tract/kl.py",
+   "engine/synth.py",
+   "engine/t0_api.py",
+   "engine/control/gestures.py",
+   "params/schema.json",
+   "tools/bandwidth_tilt.py"
+  ],
+  "spec_needed": true,
+  "start_mode": "interior",
+  "freeze": "syl_dur_ms,f0_base_hz,f0_range_st,declination_st_per_s",
+  "prediction": {
+   "primary_metric": "T2.syllable_acc",
+   "expected_delta": "相对对照 e00：+0.005–+0.02",
+   "target_diagnostic": "l 的 ∅+<del> 从 73/124 降到 ≤ 50/124；la1 的 /l/ 段在 2–3 kHz 出现 ≥ 10 dB 的谷"
+  }
+ }
+]

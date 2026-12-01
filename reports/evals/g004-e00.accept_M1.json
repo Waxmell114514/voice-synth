@@ -1,0 +1,84 @@
+{
+ "system": "engine",
+ "set": "hidden",
+ "suite": "final",
+ "seeds": [
+  0,
+  1,
+  2
+ ],
+ "tiers": [
+  "T1",
+  "T2",
+  "T3",
+  "T4"
+ ],
+ "params_sha256": "9c11cae2aafcbc0c",
+ "scores": {
+  "T1.formant_rel_error": {
+   "mean": 0.06032,
+   "std": 0.00045
+  },
+  "T2.syllable_acc": {
+   "mean": 0.21264,
+   "std": 0.00427
+  },
+  "T2.tone_acc": {
+   "mean": 0.2049,
+   "std": 0.00383
+  },
+  "T3.cer": {
+   "mean": 0.54863,
+   "std": 0.00483
+  },
+  "T3.pinyin_err": {
+   "mean": 0.49764,
+   "std": 0.00254
+  },
+  "T4.composite": {
+   "mean": 0.06481,
+   "std": 0.00013
+  },
+  "T4.dur_w1": {
+   "mean": 0.0322,
+   "std": 1e-05
+  },
+  "T4.dur_w1.norm": {
+   "mean": 0.0,
+   "std": 0.0
+  },
+  "T4.f0_w1": {
+   "mean": 0.99211,
+   "std": 0.00061
+  },
+  "T4.f0_w1.norm": {
+   "mean": 0.31698,
+   "std": 0.00068
+  },
+  "T4.mos": {
+   "mean": 1.49288,
+   "std": 0.00481
+  },
+  "T4.mos.norm": {
+   "mean": 0.0,
+   "std": 0.0
+  },
+  "T4.p_real": {
+   "mean": 0.08547,
+   "std": 3e-05
+  },
+  "T4.p_real.norm": {
+   "mean": 0.00205,
+   "std": 4e-05
+  },
+  "T4.ssl_fd": {
+   "mean": 1.51038,
+   "std": 0.00108
+  },
+  "T4.ssl_fd.norm": {
+   "mean": 0.00503,
+   "std": 0.00079
+  }
+ },
+ "wall_sec": 957.3
+}

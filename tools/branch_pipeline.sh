@@ -48,9 +48,13 @@ else
   START_MODE="interior"
   [ "$MODE" = "physics" ] && START_MODE="${START_MODE_OVERRIDE:-interior}"
   echo "[$ID] 调参（milestone=$MS, mode=$MODE, start=$START_MODE）"
-  python3 "$MAIN/tools/optimize.py" \
+  OPT_EXTRA=()
+  [ -n "${TOP_K_REEVAL:-}" ] && OPT_EXTRA+=(--top-k-reeval "$TOP_K_REEVAL")
+  # 用工作树自己的 optimize.py：它按自身位置定 REPO，进程内渲染与 EngineRunner 才会用分支引擎（此前误用主仓库引擎）
+  python3 "$WT/tools/optimize.py" \
     --parent "$PARENT_PRM" --out "params/$ID.json" --milestone "$MS" \
     --start-mode "$START_MODE" --seeds "${SEEDS:-1,2,3}" --budget "${BUDGET:-300}" \
+    --freeze "${FREEZE:-}" --search "${SEARCH:-}" "${OPT_EXTRA[@]}" \
     > "$OUT/$ID.opt.json" 2> "$OUT/$ID.opt.log"
   PRM_USE="$WT/params/$ID.json"
   cp "$PRM_USE" "$OUT/$ID.params.json"
@@ -75,6 +79,8 @@ res = {
     "scores": {k: val["mean"] for k, val in d.get("scores", {}).items()},
     "verify_pass": v.get("pass"),
     "penalty": v.get("plausibility", {}).get("penalty"),
+    "clicks_mixed": v.get("m1_constraints", {}).get("clicks_mixed"),
+    "clicks_mixed_ok": v.get("m1_constraints", {}).get("clicks_mixed_ok"),
     "context": v.get("context", {}).get("context_formant_rel_error", {}).get("mean"),
     "context_failures": v.get("context", {}).get("measure_failures"),
 }

@@ -1,0 +1,14 @@
+{
+ "id": "g004-e02",
+ "parent": "g004-e00",
+ "milestone": "M2",
+ "type": "enabler",
+ "hypothesis": "停顿/句尾处先停发声、后放松发音器官：最后一个音节的口形（元音或鼻尾闭塞）保持到发声衰减完，再回到中性管。现在 15 ms 内同时撤发声与张口，鼻尾之后多出一个口腔元音尾巴（探针：ang1 的鼻尾后口腔输出回升到 −9.9 dB）",
+ "prediction": {
+  "primary_metric": "T2.syllable_acc",
+  "expected_delta": "0.212 → 0.22–0.27（同参数）",
+  "target_diagnostic": "an→a、ang→a、iang→er、eng→i 合计 97 次下降 ≥ 30%；T1 变化 < 0.002；T3.cer 不变到 −0.03"
+ },
+ "written_at": "2026-11-29T14:40Z",
+ "author": "orchestrator (Planner)"
+}

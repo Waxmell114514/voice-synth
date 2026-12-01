@@ -1,6 +1,6 @@
 {
- "version": "g004-v2",
- "n_params": 597,
+ "version": "g006-v2.1",
+ "n_params": 605,
  "area_function_source": "T1 vowels: Story 2008 JASA 123:327 Table I (specs/g0-seed.md §3) | E/er: Story et al. 2018 JASA 143:3079 Table IV Adult Female + Story 2005 (specs/g002-e01.md, specs/g003-e04.md) | schwa/ii/iii: three-zone baseline (preserved per g003-e04 lesson)",
  "params": [
   {
@@ -811,12 +811,15 @@
   },
   {
    "name": "place_lab",
-   "meaning": "双唇收紧中心距唇的位置（占声道长度比例）",
+   "meaning": "双唇收紧中心距唇的位置（占声道长度比例）；g006-e02：按解剖次序收窄为互不重叠的区间（唇 < 唇齿 < 齿 < 齿龈 < 卷舌 < 硬腭 < 软腭）【区间边界未核实，按 44 段 Story 模型的部位比例估计】",
    "unit": "1",
    "min": 0.0,
-   "max": 0.6,
+   "max": 0.02,
    "default": 0.0,
-   "shape": []
+   "shape": [],
+   "tune": [
+    "M2"
+   ]
   },
   {
    "name": "cwidth_lab",
@@ -830,12 +833,15 @@
   },
   {
    "name": "place_labdent",
-   "meaning": "唇齿收紧中心距唇的位置（占声道长度比例）",
+   "meaning": "唇齿收紧中心距唇的位置（占声道长度比例）；g006-e02：按解剖次序收窄为互不重叠的区间（唇 < 唇齿 < 齿 < 齿龈 < 卷舌 < 硬腭 < 软腭）【区间边界未核实，按 44 段 Story 模型的部位比例估计】",
    "unit": "1",
    "min": 0.0,
-   "max": 0.6,
+   "max": 0.04,
    "default": 0.0,
-   "shape": []
+   "shape": [],
+   "tune": [
+    "M2"
+   ]
   },
   {
    "name": "cwidth_labdent",
@@ -849,12 +855,15 @@
   },
   {
    "name": "place_dent",
-   "meaning": "舌尖前（齿龈前）收紧中心距唇的位置（占声道长度比例）",
+   "meaning": "舌尖前（齿龈前）收紧中心距唇的位置（占声道长度比例）；g006-e02：按解剖次序收窄为互不重叠的区间（唇 < 唇齿 < 齿 < 齿龈 < 卷舌 < 硬腭 < 软腭）【区间边界未核实，按 44 段 Story 模型的部位比例估计】",
    "unit": "1",
-   "min": 0.0,
-   "max": 0.6,
+   "min": 0.06,
+   "max": 0.11,
    "default": 0.1,
-   "shape": []
+   "shape": [],
+   "tune": [
+    "M2"
+   ]
   },
   {
    "name": "cwidth_dent",
@@ -868,12 +877,15 @@
   },
   {
    "name": "place_alv",
-   "meaning": "舌尖中（齿龈）收紧中心距唇的位置（占声道长度比例）",
+   "meaning": "舌尖中（齿龈）收紧中心距唇的位置（占声道长度比例）；g006-e02：按解剖次序收窄为互不重叠的区间（唇 < 唇齿 < 齿 < 齿龈 < 卷舌 < 硬腭 < 软腭）【区间边界未核实，按 44 段 Story 模型的部位比例估计】",
    "unit": "1",
-   "min": 0.0,
-   "max": 0.6,
+   "min": 0.11,
+   "max": 0.17,
    "default": 0.13,
-   "shape": []
+   "shape": [],
+   "tune": [
+    "M2"
+   ]
   },
   {
    "name": "cwidth_alv",
@@ -887,12 +899,15 @@
   },
   {
    "name": "place_ret",
-   "meaning": "舌尖后（龈后）收紧中心距唇的位置（占声道长度比例）",
+   "meaning": "舌尖后（龈后）收紧中心距唇的位置（占声道长度比例）；g006-e02：按解剖次序收窄为互不重叠的区间（唇 < 唇齿 < 齿 < 齿龈 < 卷舌 < 硬腭 < 软腭）【区间边界未核实，按 44 段 Story 模型的部位比例估计】",
    "unit": "1",
-   "min": 0.0,
-   "max": 0.6,
+   "min": 0.17,
+   "max": 0.25,
    "default": 0.2,
-   "shape": []
+   "shape": [],
+   "tune": [
+    "M2"
+   ]
   },
   {
    "name": "cwidth_ret",
@@ -906,12 +921,15 @@
   },
   {
    "name": "place_pal",
-   "meaning": "舌面（龈腭）收紧中心距唇的位置（占声道长度比例）",
+   "meaning": "舌面（龈腭）收紧中心距唇的位置（占声道长度比例）；g006-e02：按解剖次序收窄为互不重叠的区间（唇 < 唇齿 < 齿 < 齿龈 < 卷舌 < 硬腭 < 软腭）【区间边界未核实，按 44 段 Story 模型的部位比例估计】",
    "unit": "1",
-   "min": 0.0,
-   "max": 0.6,
+   "min": 0.25,
+   "max": 0.36,
    "default": 0.27,
-   "shape": []
+   "shape": [],
+   "tune": [
+    "M2"
+   ]
   },
   {
    "name": "cwidth_pal",
@@ -925,12 +943,15 @@
   },
   {
    "name": "place_vel",
-   "meaning": "舌根（软腭）收紧中心距唇的位置（占声道长度比例）",
+   "meaning": "舌根（软腭）收紧中心距唇的位置（占声道长度比例）；g006-e02：按解剖次序收窄为互不重叠的区间（唇 < 唇齿 < 齿 < 齿龈 < 卷舌 < 硬腭 < 软腭）【区间边界未核实，按 44 段 Story 模型的部位比例估计】",
    "unit": "1",
-   "min": 0.0,
-   "max": 0.6,
+   "min": 0.36,
+   "max": 0.55,
    "default": 0.42,
-   "shape": []
+   "shape": [],
+   "tune": [
+    "M2"
+   ]
   },
   {
    "name": "cwidth_vel",
@@ -1612,6 +1633,88 @@
     "M2"
    ],
    "source": "Mandarin anticipatory nasal coarticulation"
+  },
+  {
+   "name": "artic_tau_cons_ms",
+   "meaning": "辅音收紧因子（Story 2005 Tier II）的发音动作时间常数：舌尖、唇、舌背闭合与除阻的速度；元音基底仍用 artic_tau_ms（g005-e02）",
+   "unit": "ms",
+   "min": 1.0,
+   "max": 20.0,
+   "default": 4.0,
+   "shape": [],
+   "tune": [
+    "M2"
+   ]
+  },
+  {
+   "name": "po_compliance_log10",
+   "meaning": "口腔集总顺应 C（空气可压缩性 + 颊壁顺应）的 log10（specs/g004-e03.md，配合双速率除阻产生真实塞音释压爆破）",
+   "unit": "log10(cm^5/dyn)",
+   "min": -5.0,
+   "max": -3.0,
+   "default": -4.0,
+   "shape": [],
+   "source": "specs/g004-e03.md / Rothenberg 1968 / Stevens 1998"
+  },
+  {
+   "name": "fric_hp_dent_hz",
+   "meaning": "舌尖前/齿龈障碍擦音与爆破（s z c d t）源谱高通下限频率",
+   "unit": "Hz",
+   "min": 2000.0,
+   "max": 5500.0,
+   "default": 3500.0,
+   "shape": [],
+   "source": "Shadle 1990 / Stevens 1998 (sibilant obstacle jet spectrum)"
+  },
+  {
+   "name": "fric_fc_dent_hz",
+   "meaning": "舌尖前/齿龈障碍擦音与爆破（s z c d t）源谱低通上限频率",
+   "unit": "Hz",
+   "min": 6000.0,
+   "max": 10000.0,
+   "default": 8500.0,
+   "shape": [],
+   "source": "Shadle 1990 / Stevens 1998"
+  },
+  {
+   "name": "fric_hp_ret_hz",
+   "meaning": "卷舌擦音/塞擦音（sh zh ch）源谱高通下限频率",
+   "unit": "Hz",
+   "min": 1000.0,
+   "max": 3500.0,
+   "default": 1800.0,
+   "shape": [],
+   "source": "Lee et al. 2012 / Shadle 1990 (retroflex/postalveolar spectrum)"
+  },
+  {
+   "name": "fric_fc_ret_hz",
+   "meaning": "卷舌擦音/塞擦音（sh zh ch）源谱低通上限频率",
+   "unit": "Hz",
+   "min": 3800.0,
+   "max": 8000.0,
+   "default": 4800.0,
+   "shape": [],
+   "source": "Lee et al. 2012 / Shadle 1990"
+  },
+  {
+   "name": "fric_hp_pal_hz",
+   "meaning": "龈腭擦音/塞擦音（x j q）源谱高通下限频率",
+   "unit": "Hz",
+   "min": 1500.0,
+   "max": 4500.0,
+   "default": 2600.0,
+   "shape": [],
+   "source": "Lee et al. 2012 (Mandarin alveolo-palatal fricative spectrum)"
+  },
+  {
+   "name": "fric_fc_pal_hz",
+   "meaning": "龈腭擦音/塞擦音（x j q）源谱低通上限频率",
+   "unit": "Hz",
+   "min": 4800.0,
+   "max": 9500.0,
+   "default": 6800.0,
+   "shape": [],
+   "source": "Lee et al. 2012"
   }
  ]
 }

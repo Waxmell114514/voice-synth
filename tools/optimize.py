@@ -1,17 +1,16 @@
-"""数值优化器（CMA-ES，固定预算，v2 迭代协议）。唯一可以写 params/ 的程序。
+"""数值优化器（CMA-ES，固定预算，v2.1 迭代协议）。唯一可以写 params/ 的程序。
 
-  python tools/optimize.py --parent params/g002-e06.json --out params/g004-e01.json --milestone M1 --seeds 1,2,3 --budget 300
+  python tools/optimize.py --parent params/g005-e02.json --out params/g007-e01.json --milestone M2 --seeds 1,2,3 --budget 300
 
-v2 核心改进：
-1. 全面支持 M1 / M2 / M3 / M4 全部四个里程碑（消除此前 M2+ NotImplementedError）。
-2. 消除 30 分钟冷启动灾难：
-   - M1 走进程内精确渲染（与 EngineRunner 相同的 int16 量化 + 16 kHz 重采样），零子进程重复启停，提速 >50×。
-   - M2/M3/M4 复用单一常驻 EngineRunner，避免每步反复启停 worker 与重载模型。
-3. 消除热启动贴边死锁：
-   - 解码采用三角波镜像反射（mirror reflection）取代 np.clip 硬吸附。
-   - 支持 --start-mode {interior,warm,cold}：默认 interior 对贴边起点自动内收 2% 量程；
-     physics 类假设可直接用 cold 从文献物理默认值起步。
-   - 搜索目标内建温和的生理先验与边界软正则，使搜索方向与验收目标一致。
+v2 / v2.1 核心机制：
+1. 全面支持 M1 / M2 / M3 / M4 全部四个里程碑。
+2. 高性能评估：
+   - M1 及 M2–M4 的 6 元音 T1 守护均走进程内精确渲染（与 EngineRunner 相同的 int16 量化 + 16 kHz 重采样），零子进程启停。
+   - M2/M3/M4 复用单一常驻 EngineRunner；绝不把独立语境检查（context_vowel_check）塞进优化目标。
+3. 消除贴边死锁与单种子赢家诅咒：
+   - 解码采用三角波镜像反射（mirror reflection）取代 np.clip 硬吸附；加载父参数时自动按 schema [min, max] 规整越界旧值。
+   - M1 守护采用绝对过关余量硬过滤（默认 T1_guard <= t1_keep_max - 0.005 = 0.080）+ 搜索期软罚项，取代 0.0603×1.05 针眼锁死。
+   - M2–M4 支持 --top-k-reeval（默认 5）：每种子搜索结束对 top-k 可行候选补测合成种子 1,2 取 3 种子均值定胜负。
 """
 import os, sys, json, time, copy, argparse, tempfile
 import numpy as np
@@ -24,7 +23,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 K_MODES = 6
 VOWELS = ["a", "o", "e", "i", "u", "v"]
-BOUND_REG = 0.002   # 距非物理边界 2% 以内的温和软正则权重
+BOUND_REG = 0.002          # 距非物理边界 2% 以内的温和软正则权重
+M1_GUARD_W = 4.0           # M2–M4 超出硬守护线时的搜索期引导权重
+DEFAULT_T1_KEEP_MAX = 0.085
+T1_GUARD_MARGIN = 0.005    # 优化器硬过滤线 = t1_keep_max - 0.005（默认 0.080）
 
 # 各里程碑默认搜索空间（schema 中标了 "tune": ["Mx"] 的参数会自动追加）
 TARGETS = {
@@ -191,32 +193,59 @@ class Space:
         return v
 
 
+def _clamp_to_schema(vals, schema):
+    """按 schema [min, max] 规整所有参数值（清除历史参数中如 wall_loss=0.01 等越界残留）。"""
+    out = copy.deepcopy(vals)
+    for p in schema["params"]:
+        nm = p["name"]
+        if nm not in out:
+            continue
+        lo, hi = float(p["min"]), float(p["max"])
+        if p.get("shape"):
+            arr = np.asarray(out[nm], dtype=float)
+            clipped = np.clip(arr, lo, hi)
+            if not np.array_equal(arr, clipped):
+                out[nm] = np.round(clipped, 5).tolist()
+        else:
+            val = float(out[nm])
+            clipped = float(np.clip(val, lo, hi))
+            if clipped != val:
+                out[nm] = clipped
+    return out
+
+
 class FastEvaluator:
-    """高性能复用评估器：
-    - M1：进程内精确合成（与 EngineRunner 相同的 int16 量化 + 16 kHz 重采样）+ Praat 共振峰测量；
-    - M2/M3/M4：常驻单一 EngineRunner，复写同一参数文件避免反复起子进程。
+    """高性能复用评估器（v2.1）：
+    - M1 及 M2–M4 的 6 元音 T1 守护：进程内精确合成（与 EngineRunner 相同的 int16 量化 + 16 kHz 重采样）+ Praat 共振峰测量；
+    - M2/M3/M4：常驻单一 EngineRunner，复写同一参数文件避免反复起子进程，并支持 top-k 多种子复评；
+    - 严禁把 tools/context_vowel_check.py 塞入优化目标，保持其独立后置验证地位。
     """
 
-    def __init__(self, milestone, schema, search_names, tmpdir, cal_file=None):
+    def __init__(self, milestone, schema, search_names, tmpdir, cal_file=None,
+                 t1_guard_max=0.080, use_m1_guard=True):
         self.milestone = milestone
         self.schema = schema
         self.search_names = search_names
         self.tmpdir = tmpdir
         self.cand_path = os.path.join(tmpdir, "cand.json")
         self.cal_file = cal_file or os.path.join(REPO, "eval", "data", "calibration.json")
+        self.t1_guard_max = float(t1_guard_max)
+        self.use_m1_guard = bool(use_m1_guard)
         self.last = {}
         self._runner = None
         self._pool = None
         self._t1_ref = None
-        if milestone == "M1":
-            if not os.path.exists(self.cal_file):
-                raise SystemExit(f"找不到校准参考文件: {self.cal_file}（请确认 eval/data 已就绪）")
+        self._SY = None
+        self._V = None
+        need_t1 = (milestone == "M1") or (self.use_m1_guard and os.path.exists(self.cal_file))
+        if milestone == "M1" and not os.path.exists(self.cal_file):
+            raise SystemExit(f"找不到校准参考文件: {self.cal_file}（请确认 eval/data 已就绪）")
+        if need_t1:
             self._t1_ref = json.load(open(self.cal_file, encoding="utf-8"))["t1_ref"]
             from concurrent.futures import ThreadPoolExecutor
             from engine import synth as SY
-            from engine import params_io as PIO
             import vowels as V
-            self._SY, self._PIO, self._V = SY, PIO, V
+            self._SY, self._V = SY, V
             self._pool = ThreadPoolExecutor(max_workers=min(6, os.cpu_count() or 2))
 
     def _to_engine_P(self, vals):
@@ -231,8 +260,8 @@ class FastEvaluator:
             P[p["name"]] = v if shape else float(v)
         return P
 
-    def _eval_m1(self, vals, with_diag=False):
-        import plausibility as PL
+    def _eval_t1_fast(self, vals):
+        """进程内精确渲染 6 个孤立元音（seed 0）并测 T1 共振峰相对误差。"""
         P = self._to_engine_P(vals)
         SY, V, ref = self._SY, self._V, self._t1_ref
 
@@ -250,7 +279,11 @@ class FastEvaluator:
             rel = [1.0, 1.0, 1.0] if f is None else [abs(f[k] - ref[v][k]) / ref[v][k] for k in range(3)]
             per_err[v] = rel
             dev += rel
-        t1 = float(np.mean(dev))
+        return float(np.mean(dev)), per_err
+
+    def _eval_m1(self, vals, with_diag=False):
+        import plausibility as PL
+        t1, per_err = self._eval_t1_fast(vals)
         pen, per_pen, _ = PL.penalty(vals)
         breg = _soft_bound_penalty(vals, self.schema, self.search_names)
         obj = t1 + PL.LAMBDA * pen + BOUND_REG * breg
@@ -262,40 +295,67 @@ class FastEvaluator:
             return obj, per
         return obj, {"T1.formant_rel_error": t1}
 
-    def _eval_runner(self, vals):
+    def _m1_guard(self, vals):
+        """M2–M4 搜索中的快速进程内 6 元音 T1 守护（不测 context_vowel_check，保持独立性）。
+        返回 (T1, 软引导罚项)；最终选择再由 EvalLog 按 T1 <= t1_guard_max 硬过滤。"""
+        if not self.use_m1_guard or self._t1_ref is None:
+            return None, 0.0
+        t1, _ = self._eval_t1_fast(vals)
+        g = M1_GUARD_W * max(0.0, t1 - self.t1_guard_max)
+        return t1, float(g)
+
+    def _eval_runner(self, vals, seed=0, with_guard=True, fixed_guard=None):
         import run as RUN
         from runner import EngineRunner
         json.dump({"values": vals}, open(self.cand_path, "w", encoding="utf-8"))
         if self._runner is None:
             self._runner = EngineRunner(self.cand_path, tmpdir=self.tmpdir)
         breg = _soft_bound_penalty(vals, self.schema, self.search_names)
+        if with_guard:
+            t1g, guard = self._m1_guard(vals)
+        else:
+            t1g, guard = None, (0.0 if fixed_guard is None else float(fixed_guard))
+
         if self.milestone == "M2":
-            r = RUN.tier_T2(self._runner, 0, "engine", "opt", "dev")
+            r = RUN.tier_T2(self._runner, seed, "engine", "opt", "dev")
             syl = float(r["T2.syllable_acc"])
             tone = float(r["T2.tone_acc"])
-            obj = (1.0 - syl) + 0.5 * (1.0 - tone) + 0.25 * max(0.0, 0.918 - tone) + BOUND_REG * breg
-            self.last = {"T2.syllable_acc": syl, "T2.tone_acc": tone, "pen": 0.0, "breg": breg, "primary": syl}
+            obj = (1.0 - syl) + 0.5 * (1.0 - tone) + 0.25 * max(0.0, 0.918 - tone) + BOUND_REG * breg + guard
+            self.last = {"T2.syllable_acc": syl, "T2.tone_acc": tone, "pen": 0.0, "breg": breg,
+                         "primary": syl, "guard": guard}
+            if t1g is not None:
+                self.last["T1_guard"] = t1g
             return obj, {"T2.syllable_acc": syl, "T2.tone_acc": tone}
         if self.milestone == "M3":
-            r = RUN.tier_T3T4(self._runner, 0, "engine", "opt", "dev", ["T3"])
+            r = RUN.tier_T3T4(self._runner, seed, "engine", "opt", "dev", ["T3"])
             cer = float(r["T3.cer"])
             perr = float(r["T3.pinyin_err"])
-            obj = cer + 0.2 * perr + BOUND_REG * breg
-            self.last = {"T3.cer": cer, "T3.pinyin_err": perr, "pen": 0.0, "breg": breg, "primary": cer}
+            obj = cer + 0.2 * perr + BOUND_REG * breg + guard
+            self.last = {"T3.cer": cer, "T3.pinyin_err": perr, "pen": 0.0, "breg": breg,
+                         "primary": cer, "guard": guard}
+            if t1g is not None:
+                self.last["T1_guard"] = t1g
             return obj, {"T3.cer": cer, "T3.pinyin_err": perr}
         if self.milestone == "M4":
-            r = RUN.tier_T3T4(self._runner, 0, "engine", "opt", "dev", ["T4"])
+            r = RUN.tier_T3T4(self._runner, seed, "engine", "opt", "dev", ["T4"])
             comp, _ = RUN.t4_composite(r, "dev")
             comp = float(comp or 0.0)
-            obj = (1.0 - comp) + BOUND_REG * breg
-            self.last = {"T4.composite": comp, "pen": 0.0, "breg": breg, "primary": comp}
+            obj = (1.0 - comp) + BOUND_REG * breg + guard
+            self.last = {"T4.composite": comp, "pen": 0.0, "breg": breg, "primary": comp, "guard": guard}
+            if t1g is not None:
+                self.last["T1_guard"] = t1g
             return obj, {"T4.composite": comp}
         raise NotImplementedError(self.milestone)
+
+    def eval_seed(self, vals, seed, fixed_guard=0.0):
+        """对指定合成种子复评（用于 M2–M4 的 top-k 多种子复评，跳过重复的 seed=0 T1 守护）。"""
+        obj, _ = self._eval_runner(vals, seed=seed, with_guard=False, fixed_guard=fixed_guard)
+        return float(obj), float(self.last["primary"])
 
     def __call__(self, vals, with_diag=False):
         if self.milestone == "M1":
             return self._eval_m1(vals, with_diag=with_diag)
-        return self._eval_runner(vals)
+        return self._eval_runner(vals, seed=0, with_guard=True)
 
     def close(self):
         if self._runner is not None:
@@ -307,51 +367,89 @@ class FastEvaluator:
 
 
 class EvalLog:
-    """记录每次评估，按 v2 规则选择最优可行解。"""
+    """记录每次评估，按 v2.1 规则硬过滤并选择最优可行解。"""
 
-    def __init__(self, schema, names, milestone):
+    def __init__(self, schema, names, milestone, t1_guard_max=0.080):
         import m1_feasible as MF
         self.MF, self.schema, self.names, self.milestone = MF, schema, names, milestone
+        self.t1_guard_max = float(t1_guard_max)
         self.rows = []
 
     def add(self, v, obj, ev, eligible=True):
         hits = self.MF.bound_hits(v, self.schema, self.names)
         row = {"n": len(self.rows) + 1, "obj": float(obj), "pen": float(ev.last.get("pen", 0.0)),
                "primary": float(ev.last.get("primary", obj)), "at_bound": bool(hits),
-               "hits": hits, "eligible": eligible, "values": v}
+               "hits": hits, "eligible": eligible, "values": v,
+               "guard": float(ev.last.get("guard", 0.0))}
         if "T1" in ev.last:
             row["T1"] = float(ev.last["T1"])
+        if "T1_guard" in ev.last:
+            row["T1_guard"] = float(ev.last["T1_guard"])
         self.rows.append(row)
+
+    def _is_feasible_row(self, r):
+        if self.milestone == "M1":
+            return self.MF.is_feasible(r["pen"], r["at_bound"])
+        t1g = r.get("T1_guard")
+        return (t1g is None) or (t1g <= self.t1_guard_max)
 
     def select(self):
         cand = [r for r in self.rows if r["eligible"]]
         unc = min(cand, key=lambda r: (r["obj"], r["n"]))
-        if self.milestone == "M1":
-            feas = [r for r in cand if self.MF.is_feasible(r["pen"], r["at_bound"])]
-            if feas:
-                return min(feas, key=lambda r: (r["obj"], r["n"])), True, unc
-            return unc, False, unc
-        return unc, True, unc
+        feas = [r for r in cand if self._is_feasible_row(r)]
+        if feas:
+            return min(feas, key=lambda r: (r["obj"], r["n"])), True, unc
+        return unc, False, unc
 
-    def summary(self):
-        ch, ok, unc = self.select()
+    def top_k_candidates(self, k):
+        """返回按 seed=0 目标排序的前 k 个去重可行候选（无可行解时回退至全部 eligible 候选）。"""
+        cand = [r for r in self.rows if r["eligible"]]
+        feas = [r for r in cand if self._is_feasible_row(r)]
+        pool = feas if feas else cand
+        pool = sorted(pool, key=lambda r: (r["obj"], r["n"]))
+        out, seen = [], set()
+        for r in pool:
+            fp = json.dumps({nm: r["values"].get(nm) for nm in self.names}, sort_keys=True)
+            if fp in seen:
+                continue
+            seen.add(fp)
+            out.append(r)
+            if len(out) >= k:
+                break
+        return out
+
+    def summary(self, chosen=None, reeval_info=None):
+        sel_ch, ok, unc = self.select()
+        ch = chosen if chosen is not None else sel_ch
+
         def fmt(r):
             d = {"at_eval": r["n"], "objective": round(r["obj"], 6), "primary": round(r["primary"], 6),
                  "penalty": round(r["pen"], 6), "at_bound": r["at_bound"]}
             if "T1" in r:
                 d["T1"] = round(r["T1"], 6)
+            if "T1_guard" in r:
+                d["T1_guard"] = round(r["T1_guard"], 5)
             return d
-        sel = dict(fmt(ch), rule="v2-aligned" if ok else "fallback: objective", feasible=ok,
-                   n_feasible=sum(1 for r in self.rows if r["eligible"] and (self.milestone != "M1" or self.MF.is_feasible(r["pen"], r["at_bound"]))),
+
+        sel = dict(fmt(ch), rule="v2.1-hard-guard" if ok else "fallback: objective", feasible=ok,
+                   t1_guard_max=self.t1_guard_max if self.milestone != "M1" else None,
+                   n_feasible=sum(1 for r in self.rows if r["eligible"] and self._is_feasible_row(r)),
                    n_candidates=sum(1 for r in self.rows if r["eligible"]),
                    bound_hits={k: [f"{'' if i is None else i}:{b}" for i, b in h] for k, h in ch["hits"].items()})
+        if reeval_info is not None:
+            sel["seed0_objective"] = sel["objective"]
+            sel["seed0_primary"] = sel["primary"]
+            sel["objective"] = round(reeval_info["chosen_mean_obj"], 6)
+            sel["primary"] = round(reeval_info["chosen_mean_primary"], 6)
+            sel["top_k_reeval"] = reeval_info
         return ch, ok, {"feasible": ok, "selected": sel, "unconstrained_best": fmt(unc)}
 
 
-def run_single_seed(sp, ev, milestone, budget, sigma, seed, mode, schema, search_names, base_vals):
+def run_single_seed(sp, ev, milestone, budget, sigma, seed, mode, schema, search_names, base_vals,
+                    t1_guard_max=0.080, top_k_reeval=0):
     import cma
     t0 = time.time()
-    log = EvalLog(schema, search_names, milestone)
+    log = EvalLog(schema, search_names, milestone, t1_guard_max=t1_guard_max)
     f0, _ = ev(base_vals, with_diag=(milestone == "M1" and mode == "separable"))
     log.add(base_vals, f0, ev)
     trace = [round(f0, 5)]
@@ -407,7 +505,44 @@ def run_single_seed(sp, ev, milestone, budget, sigma, seed, mode, schema, search
             trace.append(round(min(F), 5))
             print(f"[opt s={seed}] evals {n}/{budget} gen-best {min(F):.4f}", file=sys.stderr, flush=True)
 
-    ch, ok, summ = log.summary()
+    chosen = None
+    reeval_info = None
+    if milestone in ("M2", "M3", "M4") and top_k_reeval > 1:
+        cands = log.top_k_candidates(top_k_reeval)
+        if len(cands) > 1:
+            scored = []
+            for r in cands:
+                objs = [r["obj"]]
+                prims = [r["primary"]]
+                for syn_sd in (1, 2):
+                    o_sd, p_sd = ev.eval_seed(r["values"], syn_sd, fixed_guard=r.get("guard", 0.0))
+                    objs.append(o_sd)
+                    prims.append(p_sd)
+                m_obj = float(np.mean(objs))
+                m_prim = float(np.mean(prims))
+                scored.append((m_obj, r["n"], m_prim, objs, prims, r))
+            scored.sort(key=lambda x: (x[0], x[1]))
+            best_mobj, _, best_mprim, _, _, chosen = scored[0]
+            reeval_info = {
+                "seeds": [0, 1, 2],
+                "n_candidates": len(cands),
+                "chosen_at_eval": chosen["n"],
+                "chosen_mean_obj": round(best_mobj, 6),
+                "chosen_mean_primary": round(best_mprim, 6),
+                "candidates": [
+                    {
+                        "at_eval": x[1],
+                        "seed0_obj": round(x[3][0], 5),
+                        "mean_obj": round(x[0], 5),
+                        "mean_primary": round(x[2], 5),
+                    } for x in scored
+                ],
+            }
+            print(f"[opt s={seed}] top-{len(cands)} 3-seed reeval: chose eval #{chosen['n']} "
+                  f"(mean_obj={best_mobj:.4f}, mean_primary={best_mprim:.4f})", file=sys.stderr, flush=True)
+
+    ch, ok, summ = log.summary(chosen=chosen, reeval_info=reeval_info)
+    best_obj = reeval_info["chosen_mean_obj"] if reeval_info is not None else float(ch["obj"])
     opt = {
         "method": "cma-es",
         "mode": mode if milestone == "M1" else "joint",
@@ -417,7 +552,7 @@ def run_single_seed(sp, ev, milestone, budget, sigma, seed, mode, schema, search
         "budget": budget,
         "dims": sp.dim,
         "start_objective": round(float(f0), 6),
-        "best_objective": round(float(ch["obj"]), 6),
+        "best_objective": round(float(best_obj), 6),
         "best_at_eval": ch["n"],
         "trace_gen_best": trace,
         "wall_sec": round(time.time() - t0, 2),
@@ -444,12 +579,20 @@ def main():
     ap.add_argument("--start-mode", default="interior", choices=["interior", "warm", "cold"],
                     help="interior: 热启动但贴边参数内收 2%%（默认）；warm: 原样热启动；cold: 从 schema 默认起步")
     ap.add_argument("--interior-margin", type=float, default=0.02)
+    ap.add_argument("--top-k-reeval", type=int, default=None,
+                    help="M2–M4 每种子结束对 top-k 可行候选补测合成种子 1,2 取 3 种子均值（默认读 config.yaml，0 关闭）")
+    ap.add_argument("--no-m1-guard", action="store_true", help="关闭 M2–M4 进程内 6 元音 T1 守护（仅离线单测用）")
     ap.add_argument("--cal-file", default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--search", default="", help="逗号分隔的参数名：只搜这些（覆盖里程碑默认搜索空间，用于只调新机制自身参数的分支）")
+    ap.add_argument("--freeze", default="", help="逗号分隔的参数名：从搜索空间中去掉、保持父值（如冻结韵律以便公平比较物理分支）")
     a = ap.parse_args()
 
     import yaml
     cfg = yaml.safe_load(open(os.path.join(REPO, "config.yaml"), encoding="utf-8"))
     budget = a.budget or cfg["optimizer"]["evals_per_variant"]
+    top_k_reeval = int(cfg["optimizer"].get("top_k_reeval", 5)) if a.top_k_reeval is None else int(a.top_k_reeval)
+    t1_keep_max = float(cfg.get("m1_plausibility", {}).get("t1_keep_max", DEFAULT_T1_KEEP_MAX))
+    t1_guard_max = round(max(0.05, t1_keep_max - T1_GUARD_MARGIN), 4)
     schema = load(os.path.join(REPO, "params", "schema.json"))
     par = load(a.parent)
 
@@ -457,15 +600,28 @@ def main():
         vals = {p["name"]: copy.deepcopy(p["default"]) for p in schema["params"]}
     else:
         vals = {p["name"]: copy.deepcopy(par["values"].get(p["name"], p["default"])) for p in schema["params"]}
+    vals = _clamp_to_schema(vals, schema)
 
     arrays, scalars, _ = search_lists(schema, a.milestone)
+    only = [x.strip() for x in a.search.split(",") if x.strip()]
+    if only:
+        shp = {p["name"]: bool(p.get("shape")) for p in schema["params"]}
+        miss = [x for x in only if x not in shp]
+        if miss:
+            raise SystemExit(f"--search 中有 schema 未声明的参数: {miss}")
+        arrays = [x for x in only if shp[x]]
+        scalars = [x for x in only if not shp[x]]
+    frozen = {x.strip() for x in a.freeze.split(",") if x.strip()}
+    arrays = [x for x in arrays if x not in frozen]
+    scalars = [x for x in scalars if x not in frozen]
     names = arrays + scalars
     if a.start_mode == "interior":
         vals = _interior_project(vals, schema, names, margin=a.interior_margin)
 
     sp = Space(schema, vals, arrays, scalars)
     tmp = tempfile.mkdtemp(prefix="opt_")
-    ev = FastEvaluator(a.milestone, schema, names, tmp, cal_file=a.cal_file)
+    ev = FastEvaluator(a.milestone, schema, names, tmp, cal_file=a.cal_file,
+                       t1_guard_max=t1_guard_max, use_m1_guard=not a.no_m1_guard)
 
     seeds = [int(x) for x in a.seeds.split(",")] if a.seeds else [a.seed]
     per_budget = max(16, budget // len(seeds))
@@ -473,7 +629,10 @@ def main():
     runs = []
     try:
         for sd in seeds:
-            opt_s, best_vals = run_single_seed(sp, ev, a.milestone, per_budget, a.sigma, sd, a.mode, schema, names, vals)
+            opt_s, best_vals = run_single_seed(
+                sp, ev, a.milestone, per_budget, a.sigma, sd, a.mode, schema, names, vals,
+                t1_guard_max=t1_guard_max, top_k_reeval=top_k_reeval,
+            )
             opt_s["start_mode"] = a.start_mode
             opt_s["official"] = len(seeds) == 1
             if len(seeds) > 1:
@@ -487,7 +646,7 @@ def main():
     final_opt = dict(med_opt)
     if len(seeds) > 1:
         final_opt.update({
-            "protocol": "v2 multi-seed median",
+            "protocol": "v2.1 multi-seed median",
             "seeds": seeds,
             "chosen_seed": med_opt["seed"],
             "total_evals": sum(r[0]["evals"] for r in runs),
@@ -497,11 +656,14 @@ def main():
                 "primary": r[0]["selected"]["primary"],
                 "penalty": r[0]["selected"]["penalty"],
                 "at_bound": r[0]["selected"]["at_bound"],
+                **({"T1_guard": r[0]["selected"]["T1_guard"]} if "T1_guard" in r[0]["selected"] else {}),
             } for r in runs},
             "wall_sec": round(time.time() - t_all, 2),
             "wall_min": round((time.time() - t_all) / 60.0, 2),
             "official": True,
         })
+    final_opt["frozen"] = sorted(frozen)
+    final_opt["searched"] = names
 
     out_doc = {
         "version": os.path.splitext(os.path.basename(a.out))[0],
